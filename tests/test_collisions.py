@@ -1,12 +1,11 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-This file pins the BALL-BALL collision layer (§5.6.2) plus the broadphase
-behavioral contract (§5.6.1) in BOTH dimensions:
+"""
+This file pins the BALL-BALL collision layer  plus the broadphase
+behavioral contract in BOTH dimensions:
 - 2D twins pass against the current engine TODAY (back-compat pins);
-- 3D twins are red until the 3D implementation lands (§8).
+- 3D twins are red until the 3D implementation lands.
 
 Cases:
-1. test_single_pair_elastic_concrete_2d/_3d — §5.6.2 concrete case, centered:
+1. test_single_pair_elastic_concrete_2d/_3d — concrete case, centered:
    two r=1 balls at (5,5[,5])/(6.5,5[,5]) with v=(±1,0[,0]). One dt=0.1 step
    integrates to overlap (separation 1.3 < 2.0), the resolution splits the
    0.7 overlap half/half and swaps velocities:
@@ -18,7 +17,7 @@ Cases:
    integration step overlaps every pair. After one step EVERY pair must show:
    velocities swapped to (∓0.5, 0[,0]), separation exactly 1.0, lane
    coordinate untouched. Checked for BOTH bvh=True and bvh=False engines,
-   which must produce identical states (§5.6.1: bvh=True ≡ bvh=False).
+   which must produce identical states (bvh=True ≡ bvh=False).
 3. test_bvh_steps_faster_than_bruteforce_2d/_3d — the 50-pair world stepped
    100 times inside narrow x bounds: the BVH engine must be faster than the
    brute-force engine (measured on this machine: ~30x; brute force pays the

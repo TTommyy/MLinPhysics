@@ -1,10 +1,10 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
+"""
 
-This file pins VortexForce (§5.4.6) in BOTH dimensions:
+This file pins VortexForce in BOTH dimensions:
 - 2D twins pass against the current engine TODAY (back-compat pins);
-- 3D twins are red until the 3D implementation lands (§8).
+- 3D twins are red until the 3D implementation lands.
 
-§5.4.6: F = t̂ · strength / max(|r|^falloff, 1e-12), r = p − c; t = cross(â, r)
+F = t̂ · strength / max(|r|^falloff, 1e-12), r = p − c; t = cross(â, r)
 in 3D (â = normalized axis; |t| < 1e-10 → F = 0), t = (−r_y, r_x) in 2D
 (out-of-plane axis — matches current behavior). axis=None → [0,0,1]; axis must
 be length 3 and non-zero → else ValueError.
@@ -180,13 +180,13 @@ def test_vortex_ball_on_axis_feels_zero_force_3d() -> None:
 
 @pytest.mark.parametrize("axis", [(0.0, 1.0), (0.0, 0.0, 0.0)])
 def test_vortex_rejects_invalid_axis(axis) -> None:
-    """§5.4.6: axis must be length 3 and non-zero — ValueError otherwise."""
+    """axis must be length 3 and non-zero — ValueError otherwise."""
     with pytest.raises(ValueError):
         VortexForce(center=(5.0, 5.0, 5.0), strength=10.0, falloff=1.0, axis=axis)
 
 
 def test_vortex_default_2d_center_fails_fast_on_3d_engine() -> None:
-    """§5.4.0: default 2D center [10,5] accepted by add_force; the first step() raises."""
+    """default 2D center [10,5] accepted by add_force; the first step() raises."""
     engine = NumpyPhysicsEngine(bounds=BOUNDS_3D)
     engine.add_force(VortexForce())
     engine.add_entity(_make_ball("b", position=(5.0, 5.0, 5.0)))

@@ -1,8 +1,8 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
+"""
 
-This file pins the DATA EXPORT APIs (§5.8, design decision D7) in BOTH dimensions:
+This file pins the DATA EXPORT APIs in BOTH dimensions:
 - 2D twins pass against the current engine TODAY (back-compat pins);
-- 3D twins are red until the 3D implementation lands (§8).
+- 3D twins are red until the 3D implementation lands.
 
 APIs covered: get_render_data(), get_inventory_data(), get_entity_counts_by_type(),
 get_forces_render_data(sample_points). State is read ONLY through these public
@@ -10,7 +10,7 @@ APIs — no engine internals.
 
 Shared world (one dt=0.1 step with default LinearGravityForce, so exported data
 must reflect LIVE post-step state; the default gravity direction is (0,-9.81) in
-2D and (0,0,-9.81) in 3D per §5.4.1):
+2D and (0,0,-9.81) in 3D):
     CircleObstacle  "c1"  r=1.0        at (7,7[,7])
     RectangleObst.  "r1"  w=2, h=1[, d=1.5]  at (5,5[,5])
     Ball            "b1"  r=0.5, m=2, e=0.8  at (2,3[,4]), v=(0.5,-1[,0.25])
@@ -21,7 +21,7 @@ gravity axis.
 get_forces_render_data contract (§5.8): (N,d) points -> {"vector_field": (N,d)
 float64 sum over forces (mocked all-dynamic batch, dt=0, masses 1), "overlays":
 []}; empty/None input -> zeros((0, d)) + []. Wrong-width points raise ValueError
-(§6) — pinned here on the 3D engine; per §6 the validation is dimension-general,
+ — pinned here on the 3D engine; per the validation is dimension-general,
 so 2D engines raise on width-3 input too once implemented (a deliberate new
 validation — today a 2D engine silently returns zeros, verified by probe).
 """
@@ -280,10 +280,10 @@ def test_forces_render_data_3d() -> None:
 
 
 def test_forces_render_data_wrong_width_raises_3d() -> None:
-    """§6: sample_points width must equal engine.dimensions — ValueError otherwise.
+    """sample_points width must equal engine.dimensions — ValueError otherwise.
 
     Pinned on the 3D engine (passing width-2 points). Today the 3D engine
-    silently accepts them; per §6 the validation is dimension-general, so a 2D
+    silently accepts them; per the validation is dimension-general, so a 2D
     engine will also raise on width-3 input once implemented (new validation).
     """
     engine = NumpyPhysicsEngine(bounds=(10.0, 10.0, 10.0))

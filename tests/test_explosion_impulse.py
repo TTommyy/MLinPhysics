@@ -1,22 +1,21 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory:
 - No access to engine internals; state is read via public API only
   (`get_inventory_data`, `get_energies`).
-- Analytic expectations use the semi-implicit Euler pipeline frozen in §5.1.3.
+- Analytic expectations use the semi-implicit Euler pipeline frozen;
 
-Cases (ExplosionImpulseForce in 3D, §5.4.4):
+Cases (ExplosionImpulseForce in 3D):
 1. Radial push away from the center — spec concrete case:
    c=(5,5,5), peak=10, duration=1.0, falloff=1, first step dt=0.1 -> t=0.1 (factor 0.9):
      ball at (5,5,6),  r=1  -> F = (0, 0, 90);        v1=(0,0,9), p1=(5,5,6.9)
      ball at (6,6,6), r=√3 -> F = (90/√3)·(1,1,1)/√3 = (30, 30, 30)
-   Explosion contributes zero potential energy (§5.4.9).
+   Explosion contributes zero potential energy.
 2. Distance falloff (falloff=1): balls at r=1 and r=2 feel |F| in ratio 2:1,
    each along its own radial direction.
 3. Time decay then silence (falloff=0, so |F| = peak·(1-t/duration)/dt exactly):
    magnitudes 90, 80, ..., 10, 0 across the window, then exactly zero force and
    the ball coasts at constant velocity.
-4. Fail-fast dimension rule (§5.4.0): default 2D center [10, 5] accepted by
+4. Fail-fast dimension rule: default 2D center [10, 5] accepted by
    add_force, but the first step() raises ValueError.
 """
 

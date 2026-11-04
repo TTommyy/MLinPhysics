@@ -1,12 +1,11 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-This file pins SpringTetherPBDForce (§5.4.5) in BOTH dimensions:
+"""
+This file pins SpringTetherPBDForce in BOTH dimensions:
 - 2D twins pass against the current engine TODAY (back-compat pins);
-- 3D twins are red until the 3D implementation lands (§8).
+- 3D twins are red until the 3D implementation lands.
 
-§5.4.5: linear spring force F = −k·(p − c) (rest_length NOT used in the force)
+linear spring force F = −k·(p − c) (rest_length NOT used in the force)
 plus a hard PBD projection onto the rest_length sphere (2D: circle) around c:
-p' = c + û·rest_length, followed by the §5.1.3 velocity recompute
+p' = c + û·rest_length, followed by the velocity recompute
 v = (p' − p_start)/dt. Probe-frozen 2D values (dt=0.1, m=1, k=5, rest=2,
 c=(5,5)) — the recompute reference is the STEP-START position (v=(7−6)/0.1=10,
 not (7−5.95)/0.1=10.5), i.e. the projection fully overrides the integrated
@@ -84,7 +83,7 @@ def test_spring_snaps_ball_inside_rest_length_onto_shell_2d() -> None:
 
 
 def test_spring_snaps_ball_inside_rest_length_onto_shell_3d() -> None:
-    """§5.4.5 concrete 3D case — F=(−5,0,0), p'=(7,5,5), v=(10,0,0); red until 3D lands."""
+    """concrete 3D case — F=(−5,0,0), p'=(7,5,5), v=(10,0,0); red until 3D lands."""
     engine = NumpyPhysicsEngine(bounds=BOUNDS_3D)
     engine.add_force(_spring_force_3d())
     engine.add_entity(_make_ball("b", position=(6.0, 5.0, 5.0)))
@@ -205,7 +204,7 @@ def test_ball_orbits_staying_on_rest_sphere_3d() -> None:
 
 
 def test_spring_default_2d_center_fails_fast_on_3d_engine() -> None:
-    """§5.4.0: default 2D center [10,5] accepted by add_force; the first step() raises."""
+    """default 2D center [10,5] accepted by add_force; the first step() raises."""
     engine = NumpyPhysicsEngine(bounds=BOUNDS_3D)
     engine.add_force(SpringTetherPBDForce())
     engine.add_entity(_make_ball("b", position=(5.0, 5.0, 5.0)))

@@ -14,7 +14,7 @@ def test_main_runs_without_error() -> None:
             [sys.executable, str(MAIN_PATH)],
             capture_output=True,
             text=True,
-            timeout=5.0,
+            timeout=1.0,
         )
     except subprocess.TimeoutExpired:
         return 

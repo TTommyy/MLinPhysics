@@ -1,7 +1,4 @@
-"""3D engine behavior tests — black-box, written from task.md BEFORE implementation.
-
-This file pins OPTIONAL BALL ROTATION (2D and 3D):
-
+"""
 - Every ball takes optional `enable_rotation: bool` (default False) and
   `angular_velocity` (scalar in 2D, length-3 rotation vector in 3D).
   Dimension mismatch is a construction-time ValueError (never pad/truncate).
@@ -18,9 +15,6 @@ This file pins OPTIONAL BALL ROTATION (2D and 3D):
   torque, so angular_velocity is constant when nothing is touched. World
   boundaries are not "collisions": they only reflect the normal component and
   leave angular state alone.
-
-The 2D twins of the *disabled* path pass today; every rotation test is red
-today (the kwargs/attributes do not exist yet).
 """
 
 import numpy as np

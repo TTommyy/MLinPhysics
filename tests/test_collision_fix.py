@@ -57,7 +57,7 @@ def test_bvh_structure():
     engine.step(1.0 / 60.0)
 
     logger.info("✓ BVH structure created successfully (no errors)")
-    return True
+
 
 
 def test_collision_detection():
@@ -106,12 +106,7 @@ def test_collision_detection():
 
         engine.step(dt)
 
-    if collision_found:
-        logger.info("✓ Collision detection working!")
-        return True
-    else:
-        logger.warning("✗ No collision detected after 100 steps")
-        return False
+    assert collision_found, "No collision detected after 100 steps"
 
 
 def test_multiple_collisions():
@@ -146,15 +141,7 @@ def test_multiple_collisions():
     # Check BEFORE stepping (balls are overlapping initially)
     pairs = engine._build_bvh_and_pairs()
 
-    if pairs["ball_ball"].shape[0] > 0:
-        logger.info(
-            f"✓ Multiple collisions detected: {pairs['ball_ball'].shape[0]} pairs"
-        )
-        logger.info(f"  Pairs: {pairs['ball_ball']}")
-        return True
-    else:
-        logger.warning("✗ No collisions detected in 2x2 grid")
-        return False
+    assert pairs["ball_ball"].shape[0] > 0, "No collisions detected in 2x2 grid"
 
 
 def test_no_false_positives():
@@ -191,12 +178,7 @@ def test_no_false_positives():
     engine.step(1.0 / 60.0)
     pairs = engine._build_bvh_and_pairs()
 
-    if pairs["ball_ball"].shape[0] == 0:
-        logger.info("✓ No false positives (distant objects don't collide)")
-        return True
-    else:
-        logger.warning(f"✗ False positive detected: {pairs['ball_ball']}")
-        return False
+    assert pairs["ball_ball"].shape[0] == 0, f"False positive detected: {pairs['ball_ball']}"
 
 
 def test_mixed_entities():
@@ -268,12 +250,7 @@ def test_mixed_entities():
 
         engine.step(dt)
 
-    if collision_found:
-        logger.info("✓ Index mapping working correctly!")
-        return True
-    else:
-        logger.warning("✗ No collisions detected with mixed entities")
-        return False
+    assert collision_found, "No collisions detected with mixed entities"
 
 
 def test_many_obstacles():
@@ -311,65 +288,4 @@ def test_many_obstacles():
 
     pairs = engine._build_bvh_and_pairs()
 
-    if pairs["ball_rect"].shape[0] > 0:
-        logger.info(f"✓ Collision detected: {pairs['ball_rect'].shape[0]} pairs")
-        logger.info(f"  Pairs: {pairs['ball_rect']}")
-        return True
-    else:
-        logger.warning("✗ No collision detected in stress test")
-        return False
-
-
-if __name__ == "__main__":
-    results = []
-
-    try:
-        results.append(("BVH Structure", test_bvh_structure()))
-    except Exception as e:
-        logger.error(f"BVH Structure test failed: {e}")
-        results.append(("BVH Structure", False))
-
-    try:
-        results.append(("Collision Detection", test_collision_detection()))
-    except Exception as e:
-        logger.error(f"Collision Detection test failed: {e}")
-        results.append(("Collision Detection", False))
-
-    try:
-        results.append(("Multiple Collisions", test_multiple_collisions()))
-    except Exception as e:
-        logger.error(f"Multiple Collisions test failed: {e}")
-        results.append(("Multiple Collisions", False))
-
-    try:
-        results.append(("No False Positives", test_no_false_positives()))
-    except Exception as e:
-        logger.error(f"No False Positives test failed: {e}")
-        results.append(("No False Positives", False))
-
-    try:
-        results.append(("Mixed Entities (Index Remapping)", test_mixed_entities()))
-    except Exception as e:
-        logger.error(f"Mixed Entities test failed: {e}")
-        results.append(("Mixed Entities (Index Remapping)", False))
-
-    try:
-        results.append(("Many Obstacles (Stress)", test_many_obstacles()))
-    except Exception as e:
-        logger.error(f"Many Obstacles test failed: {e}")
-        results.append(("Many Obstacles (Stress)", False))
-
-    # Print summary
-    logger.info("=" * 60)
-    logger.info("TEST SUMMARY")
-    logger.info("=" * 60)
-    for name, passed in results:
-        status = "✓ PASS" if passed else "✗ FAIL"
-        logger.info(f"{status} - {name}")
-
-    all_passed = all(passed for _, passed in results)
-    logger.info("=" * 60)
-    if all_passed:
-        logger.info("🎉 ALL TESTS PASSED! Collision detection is fixed!")
-    else:
-        logger.info("❌ Some tests failed. Review output above.")
+    assert pairs["ball_rect"].shape[0] > 0, "No collision detected in stress test"

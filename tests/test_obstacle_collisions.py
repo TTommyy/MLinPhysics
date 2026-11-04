@@ -1,8 +1,7 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-This file pins BALL-OBSTACLE collisions (§5.6.2) in BOTH dimensions:
+"""
+This file pins BALL-OBSTACLE collisions in BOTH dimensions:
 - 2D twins pass against the current engine TODAY (back-compat pins);
-- 3D twins are red until the 3D implementation lands (§8).
+- 3D twins are red until the 3D implementation lands.
 
 Every scenario here is friction-immune by construction: the incoming velocity
 is parallel (head-on) or anti-diagonal to the collision normal, so the
@@ -11,16 +10,16 @@ no-op even with engine friction enabled — the pure normal response is pinned.
 (Verified empirically: the 2D twins reproduce the analytic values exactly
 with the default friction coefficients 0.5/0.2 active.)
 
-One dt=0.1 step each; per §5.1.3 integration runs BEFORE collision resolution,
+One dt=0.1 step each; per integration runs BEFORE collision resolution,
 so the ball first travels v*dt toward the obstacle, then bounces back out.
 
 Cases:
 1. Ball into CircleObstacle (static circle in 2D / sphere in 3D), head-on,
-   ball e=0.8 — §5.6.2 concrete case: obstacle r=1, ball r=0.5,
+   ball e=0.8 — concrete case: obstacle r=1, ball r=0.5,
    v=(0,0,−5) integrates to 0.8 from the obstacle center, bounces to
    v'=(0,0,4) and is pushed to exactly r_ball + r_obs from the center.
 2. Ball into RectangleObstacle (rectangle in 2D / box in 3D), face hit,
-   e=1 — §5.6.2 concrete case: w=h(=d)=2 at (5,5[,5]), v=(0,0,−2):
+   e=1 — concrete case: w=h(=d)=2 at (5,5[,5]), v=(0,0,−2):
    v'=(0,0,2), p' exactly r_ball above the face plane.
 3. Ball into the box corner along the space diagonal, e=1: v=(−1,−1[,−1])
    into the corner — perfect reflection v'=(1,1[,1]), pushed to exactly

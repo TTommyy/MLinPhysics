@@ -1,19 +1,17 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory:
 - No access to engine internals (`engine._positions` etc.); state is read via
   public API only (`get_inventory_data`, `get_energies`, `get_render_data`).
-- Analytic expectations use the semi-implicit Euler pipeline frozen in §5.1.3:
-  v1 = v0 + a*dt, then p1 = p0 + v1*dt.
+- Analytic expectations use the semi-implicit Euler pipeline frozen v1 = v0 + a*dt, then p1 = p0 + v1*dt.
 
 Cases (LinearGravityForce in 3D):
 1. Projectile — a single ball falls along -z while drifting in x/y.
-   Expected values from §5.4.1 (F = m*g) and §5.1.3 (semi-implicit Euler):
+   Expected values from (F = m*g) and (semi-implicit Euler):
        p0=(5,5,5), v0=(2,-1,3), g=(0,0,-9.81), dt=0.1
        -> v1=(2,-1,2.019), p1=(5.2,4.9,5.2019)
-2. Fail-fast dimension rule (§5.4.0) — a 2D-configured gravity force is accepted by
+2. Fail-fast dimension rule a 2D-configured gravity force is accepted by
    add_force, but the first step() raises ValueError (no silent 2D physics in a 3D engine).
-3. Default direction + energies (§5.4.1/§5.7) — LinearGravityForce() with no args
+3. Default direction + energies — LinearGravityForce() with no args
    auto-resolves to (0,0,-9.81) in a 3D engine: F = m*g = (0,0,-19.62) for m=2,
    PE = -m*(a.p) = 98.1 at z=5, KE = 0.5*m*|v|^2; falling trades PE for KE.
 """
@@ -92,8 +90,7 @@ def test_linear_gravity_pulls_ball_down_along_z_axis() -> None:
 
 
 def test_2d_gravity_force_fails_fast_in_3d_engine() -> None:
-    """A 2D-configured force must not run silently in a 3D engine (§5.4.0).
-
+    """A 2D-configured force must not run silently in a 3D engine 
     add_force performs no dimension check — forces are dimension-agnostic until
     applied. The mismatch surfaces as ValueError on the first step(): no silent
     padding, no silent 2D physics inside a 3D simulation.
@@ -120,11 +117,11 @@ def test_2d_gravity_force_fails_fast_in_3d_engine() -> None:
 
 
 def test_default_gravity_direction_and_energy_values() -> None:
-    """§5.4.1 defaults + §5.7 energies, all from the live public state.
+    """all from the live public state.
 
     LinearGravityForce() built with no explicit vector must auto-resolve per the
     engine dimension: in 3D gravity points along -z with magnitude 9.81 (never
-    a 2D vector, never padding). Energies before any step (§5.4.1 concrete case):
+    a 2D vector, never padding). Energies before any step (concrete case):
         ball m=2 at z=5, |v| = 1
         KE  = 0.5 * m * |v|^2 = 1.0
         PE  = -m * (a . p)    = 2 * 9.81 * 5 = 98.1
@@ -153,7 +150,7 @@ def test_default_gravity_direction_and_energy_values() -> None:
 
     engine.step(DT)
 
-    # §5.4.1 concrete case: F = m * g = (0, 0, -19.62) — pins the -z auto-default.
+    # concrete case: F = m * g = (0, 0, -19.62) — pins the -z auto-default.
     state = _state_of(engine, "falling")
     assert len(state["applied_forces"]) == 1, state["applied_forces"]
     gravity = state["applied_forces"][0]

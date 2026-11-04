@@ -1,9 +1,8 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory:
 - No access to engine internals; state is read via public API only
   (`get_inventory_data`, `get_energies`).
-- Analytic expectations use the semi-implicit Euler pipeline frozen in §5.1.3.
+- Analytic expectations use the semi-implicit Euler pipeline
 
 Cases (CentralGravityForce in 3D, §5.4.3):
 1. Attraction toward the center — diagonal offset:

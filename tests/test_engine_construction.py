@@ -1,7 +1,6 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
+"""
 
-This file pins ENGINE CONSTRUCTION (§5.1.1), the step-pipeline no-op guards
-(§5.1.3) and storage growth observed behaviorally (§9).
+This file pins ENGINE CONSTRUCTION, the step-pipeline no-op guards and storage growth observed behaviorally.
 
 Split (probe-frozen against the current engine):
 - GREEN today (back-compat / stability pins): bounds tuple round-trip in both
@@ -12,14 +11,14 @@ Split (probe-frozen against the current engine):
   (inventory [], render [], counts {}) for BOTH dimensions; remove-unknown-id
   silent no-op; `clear()`; `bvh=False`; paused step as a bit-exact no-op; and
   a 20-ball drift grid in 2D (storage growth beyond the initial capacity).
-- RED today (new API §5.1.1/§6 and new guard §5.1.3):
+- RED today:
   * `engine.dimensions` does not exist yet in EITHER dimension — must become
     a read-only property (2D -> 2, 3D -> 3; assignment raises AttributeError);
   * bounds are not validated AT ALL today — length not in {2, 3} and zero /
-    negative / non-finite components must raise ValueError at __init__ (§6);
+    negative / non-finite components must raise ValueError at __init__;
   * dt <= 0 / non-finite dt is NOT a no-op today: the PBD velocity recompute
     divides by dt, so 2D step(0.0) NaNs the velocities and step(-1.0)/inf/nan
-    NaN the positions (probe-frozen). §5.1.3 adds the precondition guard:
+    NaN the positions (probe-frozen). adds the precondition guard:
     any dt <= 0 or non-finite dt must leave the state bit-exact unchanged.
     This pin is red today in both dimensions BY DESIGN.
   * the 3D twin of the 20-ball drift grid dies at the first add_entity
@@ -182,13 +181,8 @@ def test_storage_growth_20_balls_2d():
 
 
 # ---------------------------------------------------------------------------
-# RED today — new API (§5.1.1, §6) and new pipeline guards (§5.1.3).
-# ---------------------------------------------------------------------------
-
 
 def test_dimensions_reports_engine_dimension():
-    # `dimensions` is a NEW attribute (§5.1.1) — missing today in BOTH
-    # dimensions, so this pin is red until the implementation lands.
     assert NumpyPhysicsEngine(bounds=BOUNDS_2D).dimensions == 2
     assert NumpyPhysicsEngine(bounds=BOUNDS_3D).dimensions == 3
 
@@ -200,14 +194,14 @@ def test_dimensions_is_read_only():
 
 
 def test_invalid_bounds_length_raises_valueerror():
-    # §6: len(bounds) must be 2 or 3 — today every variant constructs silently.
+    # len(bounds) must be 2 or 3 — today every variant constructs silently.
     for bounds in [(5.0,), (10.0, 10.0, 10.0, 10.0)]:
         with pytest.raises(ValueError):
             NumpyPhysicsEngine(bounds=bounds)
 
 
 def test_invalid_bounds_components_raise_valueerror():
-    # §6: every component must be finite and > 0 — none of this is checked today.
+    #  every component must be finite and > 0
     for bounds in [
         (0.0, 10.0),
         (10.0, 10.0, 0.0),
@@ -220,10 +214,7 @@ def test_invalid_bounds_components_raise_valueerror():
 
 
 def test_nonpositive_or_nonfinite_dt_is_bitexact_noop():
-    # §5.1.3 NEW precondition guard: dt <= 0 or non-finite -> return, state
-    # unchanged. Probe-frozen today: step(0.0) NaNs the velocities (PBD
-    # velocity recompute divides by dt) and step(-1.0)/inf/nan NaN the
-    # positions — red in BOTH dimensions by design.
+    # precondition guard: dt <= 0 or non-finite -> return, state unchanged.
     for dt in (0.0, -1.0, np.inf, np.nan):
         engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
         engine.add_entity(_ball("b1", (5.0, 5.0), (2.0, 0.0)))

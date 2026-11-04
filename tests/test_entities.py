@@ -1,8 +1,8 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
+"""
 
-This file pins ENTITY INITIALISATION AND ERROR THROWING (§5.3): constructor
-validation (§5.3.2/§5.3.3), the add_entity accept/reject matrix (§5.3.5),
-the RectangleObstacle depth rules, duplicate-id rejection (§5.1.2 new rule)
+This file pins ENTITY INITIALISATION AND ERROR THROWING: constructor
+validation the add_entity accept/reject matrix,
+the RectangleObstacle depth rules, duplicate-id rejection;
 and unsupported-type rejection.
 
 Split (probe-frozen against the current engine):
@@ -14,13 +14,13 @@ Split (probe-frozen against the current engine):
 - RED today (new validation — none of it exists yet, probe-frozen):
   * constructors accept ANY vector today: Ball pos/vel length mismatch or
     length not in {2,3}, obstacle position length not in {2,3} must raise
-    ValueError at __init__ (§5.3.2/§5.3.3);
+    ValueError at __init__;
   * RectangleObstacle has no `depth` parameter yet (TypeError on the kwarg):
     per spec, 2D position + depth -> ValueError; 3D position without depth ->
     ValueError; 3D depth <= 0 / non-finite -> ValueError; explicit
     `depth=None` is VALID for a 2D rectangle (spec signature
     `depth: float | None = None`);
-  * the §5.3.5 matrix 3D column: 3D entities into the 3D engine (dies at the
+  * the matrix 3D column: 3D entities into the 3D engine (dies at the
     first add_entity storage broadcast today; RectangleObstacle+depth dies
     at construction), 2D entities into the 3D engine (silently ACCEPTED today —
     storage is (N,2) and 2D vectors fit), 3D-positioned obstacles into the
@@ -29,9 +29,9 @@ Split (probe-frozen against the current engine):
   * duplicate-id add_entity silently appends a second row today — §7 new
     rule: ValueError, and the first entity must remain untouched;
   * unsupported types (arbitrary objects, None) raise AttributeError today —
-    must be ValueError in BOTH dimensions (§5.3.5).
+    must be ValueError in BOTH dimensions;
 
-Editing round-trip (§5.3.4) — probe-frozen against the current engine:
+Editing round-trip — probe-frozen against the current engine:
 - GREEN today: every field reads back exactly from the editing object (a real
   Ball/RectangleObstacle/CircleObstacle instance); writes round-trip for
   position, velocity, radius (cross-section recomputed — verified
@@ -41,7 +41,7 @@ Editing round-trip (§5.3.4) — probe-frozen against the current engine:
   update False; a wrong-width position update already raises ValueError
   (storage broadcast) and must stay ValueError.
 - RED today: `Ball.drag_coefficient` is a read-only property (no setter) but
-  §5.3.4 requires it to round-trip (stored `_drag_coeffs`); 2D rectangle
+  requires it to round-trip (stored `_drag_coeffs`); 2D rectangle;
   editing objects have no `depth` attribute at all (spec: `depth is None`);
   all 3D editing twins (a 3D ball cannot even be added yet).
 
@@ -186,8 +186,6 @@ def test_2d_entities_rejected_by_3d_engine():
 
 
 def test_3d_positioned_obstacles_rejected_by_2d_engine():
-    # Silently accepted today (obstacle positions never hit the storage
-    # broadcast) — a 2D-visible new validation per §5.3.5.
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     with pytest.raises(ValueError):
         engine.add_entity(
@@ -231,25 +229,20 @@ def test_rectangle_obstacle_constructor_rejects_invalid_position():
 
 
 def test_rectangle_obstacle_depth_rules():
-    # Explicit depth=None is VALID for a 2D rectangle (spec signature
-    # `depth: float | None = None`) — red today: no depth kwarg exists.
     RectangleObstacle(
         entity_id="r", position=(5.0, 5.0), width=2.0, height=1.0, depth=None
     )
 
-    # 2D position + a depth value -> ValueError (today: TypeError).
     with pytest.raises(ValueError):
         RectangleObstacle(
             entity_id="r", position=(5.0, 5.0), width=2.0, height=1.0, depth=1.5
         )
 
-    # 3D position without depth -> ValueError (today: silently constructs).
     with pytest.raises(ValueError):
         RectangleObstacle(
             entity_id="r", position=(5.0, 5.0, 5.0), width=2.0, height=1.0
         )
 
-    # 3D position with invalid depth -> ValueError (today: TypeError).
     for depth in (0.0, -1.0, float("inf"), float("nan")):
         with pytest.raises(ValueError):
             RectangleObstacle(
@@ -262,9 +255,6 @@ def test_rectangle_obstacle_depth_rules():
 
 
 def test_duplicate_id_add_entity_raises_valueerror():
-    # §5.1.2/§7 new rule: today the duplicate silently appends a second row
-    # (probe: counts {"BALL": 2}, inventory length 2). Must raise ValueError
-    # and leave the first entity untouched.
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     engine.add_entity(_ball("dup", (5.0, 5.0), (0.0, 0.0)))
     with pytest.raises(ValueError):
@@ -275,8 +265,6 @@ def test_duplicate_id_add_entity_raises_valueerror():
 
 
 def test_unsupported_entity_type_raises_valueerror():
-    # Today: AttributeError ('Dummy' object has no attribute 'id') — must be
-    # ValueError in BOTH dimensions (§5.3.5 "unsupported types").
     class _NotAnEntity:
         pass
 
@@ -288,9 +276,6 @@ def test_unsupported_entity_type_raises_valueerror():
         assert engine.get_entity_counts_by_type() == {}
 
 
-# ---------------------------------------------------------------------------
-# Editing round-trip (§5.3.4) — GREEN today except the quirks pinned red
-# below (probe-frozen details in the module docstring).
 # ---------------------------------------------------------------------------
 
 
@@ -380,10 +365,8 @@ def test_unknown_id_editing_contract_2d():
 
 
 def test_radius_edit_updates_cross_sectional_area_2d():
-    # §5.3.4: cross-section follows the edited radius. Verified behaviorally:
     # linear drag F = C_D * A * v with A = pi * r^2 — after editing r 0.5->1.0
     # |F| = 0.47 * pi * 3 = 4.4296... (a stale area would give 1.1074).
-    # Probe-frozen: the engine already recomputes the cross-section today.
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     engine.add_entity(
         Ball(
@@ -412,9 +395,6 @@ def test_radius_edit_updates_cross_sectional_area_2d():
 
 
 def test_update_rejects_wrong_dimension_position_2d():
-    # Today the ValueError comes from the (3,)->(2,) storage broadcast inside
-    # update; per §5.3.5/§6 it must remain a ValueError (never silently
-    # truncate) and leave the stored state untouched.
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     engine.add_entity(_ball("b1", (5.0, 5.0), (0.0, 0.0)))
     obj = engine.get_entity_for_editing("b1")
@@ -426,15 +406,10 @@ def test_update_rejects_wrong_dimension_position_2d():
 
 
 # ---------------------------------------------------------------------------
-# Editing round-trip (§5.3.4) — RED today: missing setter / missing depth
-# attribute / 3D twins.
-# ---------------------------------------------------------------------------
+
 
 
 def test_drag_coefficient_is_settable_and_round_trips():
-    # §5.3.4: drag_coefficient (stored `_drag_coeffs`) must round-trip.
-    # Today Ball.drag_coefficient is a read-only property (no setter) — red
-    # until the implementation adds one.
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     engine.add_entity(_ball("b1", (5.0, 5.0), (0.0, 0.0)))
     obj = engine.get_entity_for_editing("b1")
@@ -444,8 +419,6 @@ def test_drag_coefficient_is_settable_and_round_trips():
 
 
 def test_2d_rectangle_editing_object_has_depth_none():
-    # §5.3.4: in 2D the editing object has `depth is None` — today the
-    # attribute does not exist at all (AttributeError).
     engine = NumpyPhysicsEngine(bounds=BOUNDS_2D)
     engine.add_entity(
         RectangleObstacle(entity_id="r1", position=(5.0, 5.0), width=2.0, height=1.0)

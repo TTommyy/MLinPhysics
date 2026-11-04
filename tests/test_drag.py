@@ -1,14 +1,13 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory (see instruction.md):
 - No access to engine internals; state is read via public API only
   (`get_inventory_data`, `get_energies`).
-- Analytic expectations use the semi-implicit Euler pipeline frozen in §5.1.3.
+- Analytic expectations use the semi-implicit Euler pipeline frozen.
 
-Cases (DragForce in 3D, §5.4.2):
+Cases (DragForce in 3D):
 1. Linear drag — spec concrete case: v=(3,0,4) (speed 5), C_D=0.47 (Ball default),
    A=pi*0.25 (r=0.5) -> k = C_D*A; F = -k*v = (-1.1074..., 0, -1.4766...);
-   drag contributes zero potential energy (§5.4.9).
+   drag contributes zero potential energy.
 2. Quadratic drag — F = -(1/2)*rho*C_D*A*|v|^2 * v_hat with rho=1.225 (default):
    antiparallel to v, magnitude (1/2)*rho*C_D*A*s^2.
 3. Direction preservation — drag only ever scales velocity down: a ball moving

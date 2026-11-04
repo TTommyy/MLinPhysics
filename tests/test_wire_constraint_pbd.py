@@ -1,18 +1,17 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory (see instruction.md):
 - No access to engine internals; state is read via public API only
   (`get_inventory_data`).
-- Analytic expectations use the pipeline frozen in §5.1.3: semi-implicit Euler,
+- Analytic expectations use the pipeline frozen in: semi-implicit Euler,
   then PBD constraint projection, then velocity recompute v = (p - p_prev)/dt.
 
-Cases (WireConstraintPBDForce in 3D, §5.4.7):
+Cases (WireConstraintPBDForce in 3D):
 1. Orbit on the wire — a ball with tangential initial velocity stays exactly on
    the fixed-radius sphere around the center after each of 10 steps, while the
    wire itself contributes exactly zero force (constraint-only).
-2. Snap-to-wire (§5.4.7 concrete case) — a resting ball at (6,5,5) with wire
+2. Snap-to-wire (concrete case) — a resting ball at (6,5,5) with wire
    center (5,5,5), radius 2: one step projects it radially to (7,5,5), and the
-   velocity recompute (§5.1.3 step 6) yields v = (radius - r)/dt * u = (10, 0, 0).
+   velocity recompute (step 6) yields v = (radius - r)/dt * u = (10, 0, 0).
 """
 
 import numpy as np
@@ -63,7 +62,7 @@ def test_ball_with_initial_velocity_stays_on_wire_for_every_step() -> None:
         engine.step(DT)
         state = _state_of(engine, "orbiter")
 
-        # The wire is constraint-only: its applied force is exactly zero (§5.4.7).
+        # The wire is constraint-only: its applied force is exactly zero .
         assert len(state["applied_forces"]) == 1, state["applied_forces"]
         wire = state["applied_forces"][0]
         assert wire["name"] == "WireConstraintPBD"
@@ -91,7 +90,7 @@ def test_ball_with_initial_velocity_stays_on_wire_for_every_step() -> None:
 
 
 def test_wire_snaps_resting_ball_onto_shell() -> None:
-    """§5.4.7 concrete case + §5.1.3 step 6 velocity recompute.
+    """concrete case + step 6 velocity recompute.
 
     Resting ball at (6,5,5) — inside the wire (distance 1 < radius 2):
       - free integration leaves it at (6,5,5) (the wire applies no force),

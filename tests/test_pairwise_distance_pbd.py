@@ -1,19 +1,18 @@
-"""3D engine behavior tests — black-box, written from instruction.md BEFORE implementation.
-
-Style rules for this directory (see instruction.md §9):
+"""
+Style rules for this directory:
 - No access to engine internals; state is read via public API only
   (`get_inventory_data`).
-- Analytic expectations use the pipeline frozen in §5.1.3: semi-implicit Euler,
+- Analytic expectations use the pipeline semi-implicit Euler,
   then PBD constraint projection, then velocity recompute v = (p - p_prev)/dt.
 
-Cases (PairwiseDistancePBDForce in 3D, §5.4.8 — spec corrected, see note):
+Cases (PairwiseDistancePBDForce in 3D):
 - Constraint-only force: the tracked vector is exactly zero; only positions move.
 - Mutual nearest-neighbor pairs receive BOTH correction passes (each derived
   from the input positions), so a pair at distance d lands at d' = 2*rest - d.
-  NOTE: the original spec §5.4.8 claimed "separation exactly rest_length" for
+  NOTE: the original spec claimed "separation exactly rest_length" for
   its concrete case — an empirical probe of the current 2D engine showed the
   mutual-pair double correction instead, and the spec has been corrected to
-  the frozen behavior (2D back-compat, §7).
+  the frozen behavior (2D back-compat).
 - Pairs farther than max_distance are ignored (no long-range attraction).
 
 1. Concrete mutual-pair case: two balls at distance 1, rest=1.5, max=2.0 ->
@@ -103,7 +102,7 @@ def test_mutual_pair_pushed_apart_concrete_case() -> None:
         _separation(engine, "left", "right"), 2 * REST - 1.0, rtol=RTOL, atol=ATOL
     )
 
-    # Velocity recompute (§5.1.3): displacement 0.5 over dt=0.1 -> speed 5.
+    # Velocity recompute: displacement 0.5 over dt=0.1 -> speed 5.
     np.testing.assert_allclose(
         left["velocity"], (-5.0, 0.0, 0.0), rtol=RTOL, atol=ATOL
     )

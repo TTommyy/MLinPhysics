@@ -10,6 +10,7 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.textinput import TextInput
 
 from physics_sim.core import PhysicsEngine
+from physics_sim.engines import NumpyPhysicsEngine
 from physics_sim.forces import get_supported_forces
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.ui import EntitySelector
@@ -26,18 +27,18 @@ logger = logging.getLogger(__name__)
 BACKGROUND_COLOR = (229 / 255, 228 / 255, 226 / 255, 1)  # platinum
 
 # Kivy key codes used for shortcuts
-KEY_NAMES = {27: "escape", 9: "tab", 103: "g", 102: "f", 97: "a", 32: "space"}
+KEY_NAMES = {
+    27: "escape",
+    9: "tab",
+    103: "g",
+    102: "f",
+    97: "a",
+    32: "space",
+}
 
 
 class Simulator(App):
-    """Main simulation controller built on Kivy.
-
-    Integrates:
-    - Physics engine (pluggable via dependency injection)
-    - Panel based UI (control panel, force manager, viewport, energy, inventory)
-    - Input handling (mouse + keyboard)
-    - Update/render loop driven by ``kivy.clock.Clock``
-    """
+    """Main simulation controller built on Kivy (supports 2D and 3D)."""
 
     def __init__(
         self,
@@ -46,12 +47,6 @@ class Simulator(App):
         fps: float = 60.0,
         **kwargs,
     ):
-        """
-        Args:
-            config: Simulation configuration
-            engine: Physics engine instance (numpy)
-            fps: Target update/draw rate
-        """
         super().__init__(**kwargs)
         self.title = config.window_title
         self._config = config
@@ -61,41 +56,45 @@ class Simulator(App):
         self._update_event = None
         force_types = get_supported_forces()
 
-        # ESC is handled by the simulator (exit add mode first, then quit)
         Config.set("kivy", "exit_on_escape", "0")
 
-        # Layout manager (percentages / initial geometry)
         self.layout = config.create_layout_manager()
 
-        # Sections
+        init_dim = int(getattr(engine, "dimensions", len(engine.bounds)))
+        sim_depth = (
+            float(engine.bounds[2])
+            if len(engine.bounds) >= 3
+            else float(config.sim_depth)
+        )
+
         self.control_section = ControlPanelSection(self.layout.control_panel)
         self.viewport_section = ViewportSection(
-            self.layout.viewport, config.sim_width, config.sim_height
+            self.layout.viewport,
+            config.sim_width,
+            config.sim_height,
+            sim_depth=sim_depth,
+            dimensions=init_dim,
         )
         self.inventory_section = InventoryPanelSection(self.layout.inventory_panel)
         self.force_manager_section = ForceManagerSection(
-            self.layout.top_placeholder, forces=force_types
+            self.layout.top_placeholder,
+            forces=force_types,
+            dimensions=init_dim,
         )
         self.energy_manager_section = EnergyManagerSection(
             self.layout.bottom_placeholder
         )
         self.root_widget = self._build_root()
 
-        # Entity selection
         self.entity_selector = EntitySelector()
-
-        # Setup callbacks
         self._setup_callbacks()
 
-        # Add mode state
         self.add_mode = False
 
-        # Track FPS
         self._fps_timer = 0.0
         self._fps_counter = 0
         self._current_fps = fps
 
-        # Track energy / inventory refresh
         self._energy_timer = 0.0
         self._inventory_timer = 0.0
         self._simulation_time = 0.0
@@ -110,7 +109,9 @@ class Simulator(App):
         top = (1.0 - vp) / 2
 
         root = BoxLayout(orientation="horizontal")
-        middle = BoxLayout(orientation="vertical", size_hint_x=max(0.05, 1.0 - cp - inv))
+        middle = BoxLayout(
+            orientation="vertical", size_hint_x=max(0.05, 1.0 - cp - inv)
+        )
 
         self.control_section.size_hint_x = cp
         self.inventory_section.size_hint_x = inv
@@ -129,13 +130,13 @@ class Simulator(App):
         return root
 
     def _setup_callbacks(self):
-        """Wire UI callbacks to simulator handlers."""
         placement = self.control_section.placement_controls
         display = self.control_section.display_controls
         editor = self.control_section.entity_editor
 
         placement.on_add_mode_toggle = self._on_add_mode_toggle
         placement.on_object_type_change = self._on_object_type_change
+        display.on_dimension_toggle = self._on_dimension_toggle
         display.on_grid_toggle = self._on_grid_toggle
         display.on_pause_toggle = self._on_pause_toggle
         display.on_forces_toggle = self._on_forces_toggle
@@ -144,35 +145,39 @@ class Simulator(App):
         editor.on_delete = self._on_entity_editor_delete
 
         self.force_manager_section.on_force_toggle = self._on_force_toggle
-        self.force_manager_section.on_force_params_update = self._on_force_params_update
+        self.force_manager_section.on_force_params_update = (
+            self._on_force_params_update
+        )
 
         self.viewport_section.on_click = self._on_viewport_click
+        self.viewport_section.on_camera_changed = self._on_camera_changed
 
     # ------------------------------------------------------------------ app
     def setup(self):
-        """Initialize simulation state (idempotent)."""
         if self._is_setup:
             return
         logger.info("Setting up simulator")
 
+        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.entity_editor.set_dimensions(dims)
+        self.force_manager_section.set_dimensions(dims)
         self.control_section.display_controls.set_grid_enabled(
             self.viewport_section.renderer.show_grid
         )
         self.control_section.display_controls.set_forces_enabled(
             self.viewport_section.renderer.show_forces
         )
-        self.control_section.display_controls.set_pause_enabled(self.engine.is_paused())
+        self.control_section.display_controls.set_pause_enabled(
+            self.engine.is_paused()
+        )
 
         entity_types = self.engine.get_supported_entity_types()
-        logger.info(
-            f"Loaded {len(entity_types)} entity types: {[t.__name__ for t in entity_types]}"
+        self.control_section.placement_controls.set_available_entity_types(
+            entity_types
         )
-        self.control_section.placement_controls.set_available_entity_types(entity_types)
 
         active_forces = self.engine.get_forces()
-        logger.info(
-            f"Active forces in engine: {[type(f).__name__ for f in active_forces]}"
-        )
         self.force_manager_section.update_active_forces(active_forces)
 
         self._refresh_inventory()
@@ -190,7 +195,7 @@ class Simulator(App):
         try:
             Window.size = (self._config.screen_width, self._config.screen_height)
             Window.maximize()
-        except Exception as e:  # pragma: no cover - window provider specific
+        except Exception as e:  # pragma: no cover
             logger.debug(f"Could not resize/maximize window: {e}")
         self._update_event = Clock.schedule_interval(self.on_update, 1.0 / self._fps)
 
@@ -201,7 +206,6 @@ class Simulator(App):
         Window.unbind(on_key_down=self._on_window_key_down)
 
     def run(self):
-        """Start the simulation."""
         self.setup()
         super().run()
 
@@ -209,20 +213,88 @@ class Simulator(App):
         self.stop()
 
     def pause(self) -> None:
-        """Toggle pause state of the simulation."""
         self.engine.toggle_pause()
         self.viewport_section.renderer.toggle_pause()
-        self.control_section.display_controls.set_pause_enabled(self.engine.is_paused())
+        self.control_section.display_controls.set_pause_enabled(
+            self.engine.is_paused()
+        )
         self._update_status()
+
+    # ------------------------------------------------------------------ 2D / 3D switching
+    def set_dimensions(self, dimensions: int) -> None:
+        """Switch between 2D and 3D simulation modes.
+
+        Removes all entities and forces, replaces the engine with a fresh 2D/3D
+        engine, and switches viewport rendering and UI editors to the new dimension.
+        """
+        if dimensions not in (2, 3):
+            raise ValueError(f"Unsupported dimensions: {dimensions}")
+        dims = int(dimensions)
+        logger.info(f"Switching simulation dimensions to {dims}D")
+
+        was_paused = self.engine.is_paused()
+        friction_enabled = getattr(self.engine, "friction_enabled", True)
+        bvh_enabled = getattr(self.engine, "_bvh_enabled", True)
+
+        # Clear existing engine state so any held references are emptied as well
+        self.engine.clear()
+        self.engine.clear_forces()
+
+        if dims == 3:
+            bounds: tuple[float, ...] = (
+                self._config.sim_width,
+                self._config.sim_height,
+                self._config.sim_depth,
+            )
+        else:
+            bounds = (self._config.sim_width, self._config.sim_height)
+
+        new_engine = NumpyPhysicsEngine(
+            bounds=bounds,
+            bvh=bvh_enabled,
+            friction_enabled=friction_enabled,
+        )
+        if was_paused:
+            new_engine.pause()
+        self.engine = new_engine
+
+        self.viewport_section.renderer.set_dimensions(
+            dims,
+            sim_width=self._config.sim_width,
+            sim_height=self._config.sim_height,
+            sim_depth=self._config.sim_depth,
+        )
+
+        self.entity_selector.clear_selection()
+        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.entity_editor.set_dimensions(dims)
+        self.force_manager_section.set_dimensions(dims)
+        self.force_manager_section.update_active_forces(self.engine.get_forces())
+        self.energy_manager_section.clear_history()
+
+        self._simulation_time = 0.0
+        self._energy_timer = 0.0
+        self._inventory_timer = 0.0
+        self._forces_render_cache = None
+
+        self._refresh_inventory()
+        self._refresh_forces_render_cache()
+        self._update_status()
+        self.on_draw()
+
+    def toggle_dimensions(self) -> int:
+        """Toggle between 2D and 3D modes and return the new dimension count."""
+        current = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        target = 3 if current == 2 else 2
+        self.set_dimensions(target)
+        return target
 
     # ------------------------------------------------------------------ loop
     def on_update(self, delta_time: float):
-        """Advance physics, refresh periodic UI data and redraw."""
         if not self.engine.is_paused():
             self.engine.step(self._config.timestep)
             self._simulation_time += self._config.timestep
 
-        # FPS
         self._fps_counter += 1
         self._fps_timer += delta_time
         if self._fps_timer >= 1.0:
@@ -230,18 +302,18 @@ class Simulator(App):
             self._fps_counter = 0
             self._fps_timer = 0.0
 
-        # Energy tracking
         if not self.engine.is_paused():
             self._energy_timer += delta_time
             if self._energy_timer >= self._config.energy_calc_interval:
                 self._sample_energy()
                 self._energy_timer = 0.0
 
-        # Inventory / forces refresh
         self._inventory_timer += delta_time
         if self._inventory_timer >= self._config.inventory_update_interval:
             self._refresh_inventory()
-            self.force_manager_section.update_active_forces(self.engine.get_forces())
+            self.force_manager_section.update_active_forces(
+                self.engine.get_forces()
+            )
             self._refresh_forces_render_cache()
             self._inventory_timer = 0.0
 
@@ -264,19 +336,20 @@ class Simulator(App):
         if not renderer.show_forces:
             self._forces_render_cache = None
             return
+        d = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
         points_list = renderer.get_grid_sample_points()
-        sample_points = np.asarray(points_list, dtype=np.float64).reshape(-1, 2)
-        self._forces_render_cache = self.engine.get_forces_render_data(sample_points)
+        sample_points = np.asarray(points_list, dtype=np.float64).reshape(-1, d)
+        self._forces_render_cache = self.engine.get_forces_render_data(
+            sample_points
+        )
 
     def _update_status(self):
         self.control_section.update_status(self.add_mode, self.engine.is_paused())
 
     def on_draw(self):
-        """Render the viewport and refresh live status information."""
         renderer = self.viewport_section.renderer
         renderer.selected_entity_id = self.entity_selector.get_selected_entity()
 
-        # The sample grid depends on the viewport geometry; refresh if it changed.
         if renderer.show_forces and (
             self._forces_render_cache is None or not renderer._grid_sample_points
         ):
@@ -303,18 +376,10 @@ class Simulator(App):
         if name is None:
             return False
         if name != "escape" and self._any_text_input_focused():
-            return False  # let text inputs receive typed characters
+            return False
         return bool(self.on_key_press(name, modifiers))
 
     def on_key_press(self, key, modifiers=None):
-        """Handle keyboard shortcuts.
-
-        Args:
-            key: Key name ("g", "f", "a", "escape", "tab", "space") or Kivy key code
-            modifiers: Active modifier keys
-        Returns:
-            True if the key was handled
-        """
         if isinstance(key, int):
             key = KEY_NAMES.get(key, "")
         key = str(key).lower()
@@ -346,20 +411,38 @@ class Simulator(App):
     def _on_viewport_click(self, x: float, y: float, button: str):
         self.on_mouse_press(x, y, button, [])
 
-    def on_mouse_press(self, x: float, y: float, button="left", modifiers=None):
-        """Handle mouse clicks in the viewport.
+    def _on_camera_changed(self):
+        self._refresh_forces_render_cache()
+        self.on_draw()
 
-        Args:
-            x: Screen X coordinate (viewport widget space)
-            y: Screen Y coordinate (viewport widget space)
-            button: Mouse button ("left", "right", ...)
-            modifiers: Active modifier keys
-        """
+    def on_mouse_press(self, x: float, y: float, button="left", modifiers=None):
         logger.debug(f"Mouse click: button={button}, screen=({x:.2f}, {y:.2f})")
         if button not in ("left", 1):
             return
 
         renderer = self.viewport_section.renderer
+        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+
+        if dims == 3:
+            if self.add_mode:
+                pos_3d = renderer.screen_to_physics_3d(x, y, clamp_to_bounds=True)
+                if pos_3d is None:
+                    logger.info("Click outside 3D simulation box; entity not added")
+                    return
+                self._add_entity_at(pos_3d)
+                return
+
+            if self.engine.is_paused():
+                render_data = self.engine.get_render_data()
+                selected_id = self.entity_selector.select_entity_screen_3d(
+                    x, y, render_data, renderer
+                )
+                if selected_id:
+                    self._load_entity_into_editor(selected_id)
+                else:
+                    self.control_section.entity_editor.clear()
+            return
+
         phys_x = renderer.screen_to_physics_x(x)
         phys_y = renderer.screen_to_physics_y(y)
         click_pos = np.array([phys_x, phys_y], dtype=np.float64)
@@ -378,12 +461,17 @@ class Simulator(App):
                 self.control_section.entity_editor.clear()
 
     def _add_entity_at(self, click_pos: np.ndarray):
-        entity_class = self.control_section.placement_controls.get_selected_entity_type()
+        entity_class = (
+            self.control_section.placement_controls.get_selected_entity_type()
+        )
         if not entity_class:
             logger.warning("Add mode active but no entity type selected")
             return
-        width, height = self.engine.bounds
-        if not (0 <= click_pos[0] <= width and 0 <= click_pos[1] <= height):
+        bounds = self.engine.bounds
+        if len(click_pos) != len(bounds) or not all(
+            0.0 <= float(click_pos[k]) <= float(bounds[k])
+            for k in range(len(bounds))
+        ):
             logger.info("Click outside simulation bounds; entity not added")
             return
         try:
@@ -394,9 +482,7 @@ class Simulator(App):
                 logger.error("Failed to create entity from editor")
                 return
             self.engine.add_entity(entity)
-            logger.info(
-                f"Created {entity_class.__name__} at ({click_pos[0]:.2f}, {click_pos[1]:.2f})"
-            )
+            logger.info(f"Created {entity_class.__name__} at {click_pos.tolist()}")
             self._refresh_inventory()
         except Exception as e:
             logger.error(f"Failed to create entity: {e}")
@@ -405,11 +491,6 @@ class Simulator(App):
         return {str(d["id"]) for d in self.engine.get_render_data()}
 
     def _generate_entity_id(self) -> str:
-        """Create an 8-char entity id not used by any entity in the engine.
-
-        (The default ``Entity`` id is a truncated memory address which can
-        collide for entities created in quick succession.)
-        """
         existing = self._existing_entity_ids()
         while True:
             candidate = uuid.uuid4().hex[:8]
@@ -429,7 +510,6 @@ class Simulator(App):
 
     # ------------------------------------------------------------------ entities
     def add_entity(self, entity):
-        """Convenience method to add entity to physics engine."""
         if entity.id in self._existing_entity_ids():
             entity.id = self._generate_entity_id()
         logger.info(
@@ -439,19 +519,26 @@ class Simulator(App):
         self._refresh_inventory()
 
     def clear_entities(self):
-        """Remove all entities from simulation."""
         self.engine.clear()
         self.entity_selector.clear_selection()
         self.control_section.entity_editor.clear()
         self._refresh_inventory()
 
     # ------------------------------------------------------------------ UI callbacks
+    def _on_dimension_toggle(self, new_dimensions: int | None = None):
+        if new_dimensions is None:
+            self.toggle_dimensions()
+        else:
+            self.set_dimensions(int(new_dimensions))
+
     def _on_add_mode_toggle(self, enabled: bool):
         self.add_mode = enabled
         logger.info(f"Add mode: {enabled}")
         if enabled:
             self.entity_selector.clear_selection()
-            entity_class = self.control_section.placement_controls.get_selected_entity_type()
+            entity_class = (
+                self.control_section.placement_controls.get_selected_entity_type()
+            )
             if entity_class:
                 self.control_section.entity_editor.set_entity_type(entity_class)
         else:
@@ -478,7 +565,6 @@ class Simulator(App):
         self._refresh_inventory()
 
     def _on_edit_entity_button(self):
-        """Reload the selected entity into the editor."""
         entity_id = self.entity_selector.get_selected_entity()
         if entity_id:
             self._load_entity_into_editor(entity_id)
@@ -486,7 +572,9 @@ class Simulator(App):
     def _on_forces_toggle(self):
         renderer = self.viewport_section.renderer
         renderer.toggle_forces()
-        self.control_section.display_controls.set_forces_enabled(renderer.show_forces)
+        self.control_section.display_controls.set_forces_enabled(
+            renderer.show_forces
+        )
         self._refresh_forces_render_cache()
 
     def _on_entity_editor_save(self, params: dict):
@@ -501,7 +589,6 @@ class Simulator(App):
             if success:
                 logger.info(f"Entity updated: {entity.__class__.__name__}")
                 errors = list(editor.validation_errors)
-                # Reload from the engine so the editor reflects stored values
                 self._load_entity_into_editor(entity.id)
                 if errors:
                     editor.validation_errors = errors
@@ -526,12 +613,23 @@ class Simulator(App):
         self.control_section.entity_editor.clear()
         self._refresh_inventory()
 
+    def _create_default_force_for_engine(self, force_class: type):
+        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        try:
+            defaults = force_class.get_default_parameters(dimensions=dims)
+        except TypeError:
+            defaults = force_class.get_default_parameters()
+        if "center" in defaults:
+            center = np.asarray(self.engine.bounds, dtype=np.float64) * 0.5
+            return force_class(center=center)
+        return force_class()
+
     def _on_force_toggle(self, force_class: type, enabled: bool):
         force_name = force_class.__name__
         logger.info(f"Force toggle: {force_name} -> {enabled}")
 
         if enabled:
-            self.engine.add_force(force_class())
+            self.engine.add_force(self._create_default_force_for_engine(force_class))
             logger.info(f"Added force: {force_name}")
         else:
             for force in list(self.engine.get_forces()):

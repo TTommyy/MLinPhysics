@@ -3,11 +3,7 @@ from dataclasses import dataclass
 
 @dataclass
 class SimulationConfig:
-    """Configuration for physics simulation.
-
-    Centralizes all simulation parameters for easy modification
-    and experimentation.
-    """
+    """Configuration for physics simulation."""
 
     # Display settings
     screen_width: int = 1200
@@ -22,6 +18,7 @@ class SimulationConfig:
     # Physics settings
     sim_width: float = 12
     sim_height: float = 8
+    sim_depth: float = 8
     timestep: float = 1.0 / 60.0
 
     # Debug settings
@@ -30,11 +27,6 @@ class SimulationConfig:
     inventory_update_interval: float = 2.0
 
     def create_layout_manager(self):
-        """Create a LayoutManager instance from this config.
-
-        Returns:
-            LayoutManager configured with screen dimensions and percentages
-        """
         from physics_sim.ui.layout import LayoutManager
 
         return LayoutManager(
@@ -47,24 +39,15 @@ class SimulationConfig:
 
     @classmethod
     def from_screen_size(cls, width: int, height: int) -> "SimulationConfig":
-        """Create config maintaining aspect ratio from screen dimensions.
-
-        This method calculates the simulation dimensions based on the actual
-        viewport region size (after accounting for control panels), not the
-        full screen size.
-        """
-        # Use default layout percentages
         control_panel_width_pct = 0.15
         inventory_panel_width_pct = 0.15
         viewport_height_pct = 0.56
 
-        # Calculate actual viewport dimensions
         control_width = int(width * control_panel_width_pct)
         inventory_width = int(width * inventory_panel_width_pct)
         viewport_width = width - control_width - inventory_width
         viewport_height = int(height * viewport_height_pct)
 
-        # Calculate simulation dimensions based on viewport aspect ratio
         sim_min_width = 20
         viewport_aspect_ratio = viewport_width / viewport_height
         sim_width = sim_min_width
@@ -75,6 +58,7 @@ class SimulationConfig:
             screen_height=height,
             sim_width=sim_width,
             sim_height=sim_height,
+            sim_depth=sim_height,
             control_panel_width_pct=control_panel_width_pct,
             inventory_panel_width_pct=inventory_panel_width_pct,
             viewport_height_pct=viewport_height_pct,

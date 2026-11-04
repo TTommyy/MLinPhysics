@@ -4,11 +4,7 @@ from .entity import Entity
 
 
 class Renderer(ABC):
-    """Abstract base class for rendering implementations.
-
-    Allows swapping between different rendering backends (Arcade, Pygame, etc.)
-    while maintaining the same interface.
-    """
+    """Abstract base class for rendering implementations."""
 
     def __init__(
         self,
@@ -16,11 +12,17 @@ class Renderer(ABC):
         screen_height: int,
         sim_width: float,
         sim_height: float,
+        sim_depth: float | None = None,
+        dimensions: int = 2,
     ):
+        if dimensions not in (2, 3):
+            raise ValueError(f"Unsupported renderer dimensions: {dimensions}")
         self.screen_width = screen_width
         self.screen_height = screen_height
         self.sim_width = sim_width
         self.sim_height = sim_height
+        self.sim_depth = float(sim_depth if sim_depth is not None else sim_height)
+        self.dimensions = int(dimensions)
         self.scale = min(screen_width / sim_width, screen_height / sim_height)
 
         self.show_debug = True

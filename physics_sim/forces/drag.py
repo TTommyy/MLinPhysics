@@ -1,7 +1,3 @@
-#####
-### Based on: https://en.wikipedia.org/wiki/Drag_(physics)#The_drag_equation
-####
-
 from __future__ import annotations
 
 from typing import Any
@@ -10,6 +6,11 @@ import numpy as np
 from numba import njit
 
 from physics_sim.core import Force
+from physics_sim.core.validation import (
+    SUPPORTED_DIMENSIONS,
+    is_bool_like,
+    validate_finite_scalar,
+)
 
 
 @njit
@@ -61,30 +62,24 @@ def _compute_drag_quadratic(
 
 
 class DragForce(Force):
-    """Air resistance / drag force.
-
-    Drag force formula: `F_D = (1/2) * ρ * v^2 * C_D * A`
-    Where:
-    - `F_D` : Drag Force
-    - `ρ` : density (Fluid density in kg/m³ (default: 1.225 for air at sea level))
-    - `v` : speed
-    - `C_D` : Drag Coefficient (Depended on given entity)
-    - `A` : Cross Sectional Area
-    """
+    """Air resistance / drag force (2D and 3D)."""
 
     def __init__(self, fluid_density: float = 1.225, linear: bool = True):
-        """
-        Args:
-            coefficient: Drag coefficient (higher = more drag)
-            linear: If True, use linear drag model; if False, use quadratic
-        """
         super().__init__("Drag")
-        self.fluid_density = fluid_density
-        self.linear = linear
+        self.fluid_density = validate_finite_scalar(
+            fluid_density, name="fluid_density"
+        )
+        if not is_bool_like(linear):
+            raise ValueError(f"linear must be a bool, got {linear!r}")
+        self.linear = bool(linear)
 
     @classmethod
     def get_name(cls) -> str:
         return "Drag"
+
+    def validate_for_dimensions(self, dimensions: int) -> None:
+        if dimensions not in SUPPORTED_DIMENSIONS:
+            raise ValueError(f"Unsupported dimensions: {dimensions}")
 
     def apply_force(
         self,
@@ -95,45 +90,44 @@ class DragForce(Force):
         dt: float,
         **kwargs,
     ) -> np.ndarray:
-        """Vectorized drag calculation for batch of entities.
+        vel = np.asarray(velocities, dtype=np.float64)
+        if vel.ndim != 2 or vel.shape[1] not in SUPPORTED_DIMENSIONS:
+            raise ValueError(f"Invalid velocities shape: {vel.shape}")
+        if vel.shape[0] == 0:
+            return np.zeros_like(vel)
 
-        Args:
-            velocities: Velocity vectors, shape (n, 2)
-            kwargs: Must include 'drag_coeffs' and 'cross_sections' arrays
+        drag_coeffs = np.asarray(
+            kwargs.get("drag_coeffs", np.ones(len(vel), dtype=np.float64)),
+            dtype=np.float64,
+        )
+        cross_sections = np.asarray(
+            kwargs.get("cross_sections", np.ones(len(vel), dtype=np.float64)),
+            dtype=np.float64,
+        )
 
-        Returns:
-            Force vectors, shape (n, 2)
-        """
-        # Extract from kwargs before passing to JIT (JIT can't use kwargs.get)
-        drag_coeffs = kwargs.get("drag_coeffs", np.ones(len(velocities)))
-        cross_sections = kwargs.get("cross_sections", np.ones(len(velocities)))
-
-        speeds = np.linalg.norm(velocities, axis=1, keepdims=True)
+        speeds = np.linalg.norm(vel, axis=1, keepdims=True)
 
         if self.linear:
             return _compute_drag_linear(
-                velocities,
+                vel,
                 speeds,
                 drag_coeffs,
                 cross_sections,
             )
-        else:
-            return _compute_drag_quadratic(
-                velocities,
-                speeds,
-                self.fluid_density,
-                drag_coeffs,
-                cross_sections,
-            )
+        return _compute_drag_quadratic(
+            vel,
+            speeds,
+            self.fluid_density,
+            drag_coeffs,
+            cross_sections,
+        )
 
     @classmethod
     def is_unique(cls) -> bool:
-        """Only one drag force instance allowed."""
         return True
 
     @classmethod
-    def get_default_parameters(cls) -> dict[str, dict[str, Any]]:
-        """Get default settable parameters for DragForce."""
+    def get_default_parameters(cls, dimensions: int = 2) -> dict[str, dict[str, Any]]:
         return {
             "fluid_density": {
                 "type": "float",
@@ -150,7 +144,6 @@ class DragForce(Force):
         }
 
     def get_settable_parameters(self) -> dict[str, dict[str, Any]]:
-        """Get metadata for editable parameters with current values."""
         return {
             "fluid_density": {
                 "type": "float",
@@ -167,10 +160,11 @@ class DragForce(Force):
         }
 
     def update_parameters(self, config: dict[str, Any]) -> bool:
-        """Update drag parameters from config dict."""
         try:
             if "fluid_density" in config:
-                self.fluid_density = float(config["fluid_density"])
+                self.fluid_density = validate_finite_scalar(
+                    config["fluid_density"], name="fluid_density"
+                )
             if "linear" in config:
                 self.linear = bool(config["linear"])
             return True
@@ -178,5 +172,5 @@ class DragForce(Force):
             return False
 
     def __repr__(self) -> str:
-        model = "linear" if self.linear else "quadratic"
-        return f"DragForce(fluid_density={self.fluid_density}, model={model})"
+        mode = "linear" if self.linear else "quadratic"
+        return f"DragForce(fluid_density={self.fluid_density}, mode={mode})"

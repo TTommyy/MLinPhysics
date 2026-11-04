@@ -4,7 +4,7 @@ from kivy.utils import escape_markup
 
 from physics_sim.core import LayoutRegion
 from physics_sim.ui.sections.base_section import BaseSection
-from physics_sim.ui.utils import color_to_rgba, format_number, format_vector_for_display
+from physics_sim.ui.utils import format_number, format_vector_for_display
 from physics_sim.ui.widgets import (
     MUTED_TEXT_COLOR,
     FlatButton,
@@ -25,21 +25,27 @@ def _vec(values) -> str:
     return format_vector_for_display(values).replace("[", "(").replace("]", ")")
 
 
+def _rot_val(value) -> str:
+    if isinstance(value, (list, tuple)):
+        return _vec(value)
+    return format_number(value)
+
+
 class InventoryPanelSection(BaseSection):
     """Right panel section displaying the entity inventory with pagination."""
 
-    def __init__(self, region: LayoutRegion | None = None, items_per_page: int = 5, **kwargs):
+    def __init__(
+        self, region: LayoutRegion | None = None, items_per_page: int = 5, **kwargs
+    ):
         super().__init__(region, background_color=PANEL_BG, **kwargs)
         self.orientation = "vertical"
         self.padding = [dp(8), dp(8)]
         self.spacing = dp(6)
 
-        # Pagination state
         self.current_page = 0
         self.items_per_page = max(1, int(items_per_page))
         self.total_pages = 1
 
-        # Cache for inventory data and rendered entities
         self._cached_inventory_data: list[dict] = []
         self._cached_page_entities: list[dict] = []
         self.card_widgets: list[Panel] = []
@@ -80,38 +86,35 @@ class InventoryPanelSection(BaseSection):
 
     # ------------------------------------------------------------------ paging
     def _on_prev_page(self, *_):
-        """Handle previous page button click."""
         if self.current_page > 0:
             self.current_page -= 1
             self._update_page_from_cache()
 
     def _on_next_page(self, *_):
-        """Handle next page button click."""
         if self.current_page < self.total_pages - 1:
             self.current_page += 1
             self._update_page_from_cache()
 
     def go_to_page(self, page: int):
-        """Jump to a page (clamped to the valid range)."""
         self.current_page = max(0, min(int(page), self.total_pages - 1))
         self._update_page_from_cache()
 
     def _recompute_pages(self):
         count = len(self._cached_inventory_data)
-        self.total_pages = max(1, (count + self.items_per_page - 1) // self.items_per_page)
+        self.total_pages = max(
+            1, (count + self.items_per_page - 1) // self.items_per_page
+        )
         self.current_page = max(0, min(self.current_page, self.total_pages - 1))
         start = self.current_page * self.items_per_page
         end = min(start + self.items_per_page, count)
         self._cached_page_entities = self._cached_inventory_data[start:end]
 
     def _update_page_from_cache(self):
-        """Update the displayed page entities from cached data."""
         self._recompute_pages()
         self._refresh_page()
         self.cards_scroll.scroll_y = 1
 
     def render_with_data(self, inventory_data: list[dict]):
-        """Update the inventory with fresh data from the engine."""
         self._cached_inventory_data = list(inventory_data or [])
         self._recompute_pages()
         self._refresh_page()
@@ -129,40 +132,45 @@ class InventoryPanelSection(BaseSection):
         self.card_widgets = []
         if not self._cached_page_entities:
             content.add_widget(
-                TextLabel("No dynamic entities", font_size=12, color=(240, 240, 240))
+                TextLabel(
+                    "No dynamic entities in simulation.",
+                    font_size=12,
+                    color=(240, 240, 240),
+                )
             )
             return
-        start = self.current_page * self.items_per_page
-        for offset, data in enumerate(self._cached_page_entities):
-            card = self._build_card(start + offset + 1, data)
+
+        for idx, data in enumerate(self._cached_page_entities):
+            global_idx = self.current_page * self.items_per_page + idx + 1
+            card = self._create_entity_card(global_idx, data)
             self.card_widgets.append(card)
             content.add_widget(card)
 
-    @staticmethod
-    def _field(label: str, value: str) -> TextLabel:
-        r, g, b, _ = color_to_rgba(LABEL_COLOR)
-        hex_color = "%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
-        return TextLabel(
-            f"[color={hex_color}]{escape_markup(label)}:[/color] {escape_markup(value)}",
-            font_size=12,
-            markup=True,
+    def _field(self, label: str, value: str) -> Label:
+        r, g, b = LABEL_COLOR
+        hex_col = f"{r:02x}{g:02x}{b:02x}"
+        markup = (
+            f"[b][color={hex_col}]{escape_markup(label)}:[/color][/b] "
+            f"{escape_markup(value)}"
         )
+        lbl = TextLabel(markup, font_size=11)
+        lbl.markup = True
+        return lbl
 
-    def _build_card(self, index: int, data: dict) -> Panel:
+    def _create_entity_card(self, index: int, data: dict) -> Panel:
         card = Panel(
             background_color=CARD_BG,
-            border_color=(200, 200, 200),
+            border_color=(180, 180, 180),
             orientation="vertical",
             size_hint_y=None,
             padding=[dp(8), dp(6)],
-            spacing=dp(1),
+            spacing=dp(2),
         )
         card.bind(minimum_height=card.setter("height"))
-        card.entity_id = data.get("id")
 
         card.add_widget(
             TextLabel(
-                f"#{index} {data.get('type', 'Entity')}",
+                f"#{index}  {data.get('type', 'ENTITY')}",
                 font_size=13,
                 bold=True,
                 color=HEADER_COLOR,
@@ -174,19 +182,34 @@ class InventoryPanelSection(BaseSection):
         if "radius" in data:
             card.add_widget(self._field("Radius", f"{format_number(data['radius'])} m"))
         if "restitution" in data:
-            card.add_widget(self._field("Restitution", format_number(data["restitution"])))
+            card.add_widget(
+                self._field("Restitution", format_number(data["restitution"]))
+            )
         if "position" in data:
             card.add_widget(self._field("Pos", f"{_vec(data['position'])} m"))
         if "velocity" in data:
             card.add_widget(self._field("Vel", f"{_vec(data['velocity'])} m/s"))
         if "speed" in data:
-            card.add_widget(self._field("Speed", f"{format_number(data['speed'])} m/s"))
+            card.add_widget(
+                self._field("Speed", f"{format_number(data['speed'])} m/s")
+            )
         if "acceleration" in data:
             card.add_widget(self._field("Acc", f"{_vec(data['acceleration'])} m/s²"))
+        if data.get("enable_rotation"):
+            if "angular_velocity" in data:
+                card.add_widget(
+                    self._field("AngVel", f"{_rot_val(data['angular_velocity'])} rad/s")
+                )
+            if "orientation" in data:
+                card.add_widget(
+                    self._field("Orient", f"{_rot_val(data['orientation'])} rad")
+                )
 
         forces = data.get("applied_forces", [])
         if forces:
-            card.add_widget(TextLabel("Forces:", font_size=12, bold=True, color=FORCE_COLOR))
+            card.add_widget(
+                TextLabel("Forces:", font_size=12, bold=True, color=FORCE_COLOR)
+            )
             for force in forces:
                 card.add_widget(
                     TextLabel(
@@ -200,11 +223,9 @@ class InventoryPanelSection(BaseSection):
         return card
 
     def on_mouse_scroll(self, x: int, y: int, scroll_x: int, scroll_y: int):
-        """Mouse wheel scrolling is handled by the cards ScrollView."""
         pass
 
     def on_draw(self):
-        """Kept for API compatibility (Kivy widgets draw themselves)."""
         pass
 
 

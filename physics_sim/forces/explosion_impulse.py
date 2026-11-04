@@ -1,26 +1,35 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 from numba import njit
 
 from physics_sim.core import Force
+from physics_sim.core.validation import (
+    SUPPORTED_DIMENSIONS,
+    validate_finite_scalar,
+    validate_vector,
+)
 
 
 class ExplosionImpulseForce(Force):
     def __init__(
         self,
-        center: np.ndarray | list[float] = [10.0, 5.0],
+        center: np.ndarray | Sequence[float] = (10.0, 5.0),
         peak_impulse: float = 50.0,
         duration: float = 0.3,
         falloff: float = 1.0,
     ) -> None:
         super().__init__("Explosion")
-        self.center = np.asarray(center, dtype=np.float64)
-        self.peak_impulse = float(peak_impulse)
-        self.duration = max(1e-6, float(duration))
-        self.falloff = max(0.0, float(falloff))
+        self.center = validate_vector(
+            center, expected_dims=SUPPORTED_DIMENSIONS, name="center"
+        )
+        self.peak_impulse = validate_finite_scalar(peak_impulse, name="peak_impulse")
+        self.duration = max(
+            1e-6, validate_finite_scalar(duration, name="duration")
+        )
+        self.falloff = max(0.0, validate_finite_scalar(falloff, name="falloff"))
         self._time = 0.0
 
     @classmethod
@@ -31,6 +40,11 @@ class ExplosionImpulseForce(Force):
     def is_unique(cls) -> bool:
         return False
 
+    def validate_for_dimensions(self, dimensions: int) -> None:
+        if dimensions not in SUPPORTED_DIMENSIONS:
+            raise ValueError(f"Unsupported dimensions: {dimensions}")
+        validate_vector(self.center, expected_dims=(dimensions,), name="center")
+
     def apply_force(
         self,
         positions: np.ndarray,
@@ -40,15 +54,21 @@ class ExplosionImpulseForce(Force):
         dt: float,
         **kwargs,
     ) -> np.ndarray:
-        # Simple time-boxed impulse distributed as force over this frame
+        pos = np.asarray(positions, dtype=np.float64)
+        if pos.ndim != 2 or pos.shape[1] not in SUPPORTED_DIMENSIONS:
+            raise ValueError(f"Invalid positions shape: {pos.shape}")
+        center = validate_vector(
+            self.center, expected_dims=(pos.shape[1],), name="center"
+        )
+
         if dt > 0:
             self._time += dt
-        if self._time > self.duration:
-            return np.zeros_like(positions)
+        if self._time > self.duration or pos.shape[0] == 0:
+            return np.zeros_like(pos)
 
         return _compute_explosion_impulse_force(
-            positions=positions,
-            center=self.center,
+            positions=pos,
+            center=center,
             peak_impulse=self.peak_impulse,
             duration=self.duration,
             falloff=self.falloff,
@@ -57,11 +77,21 @@ class ExplosionImpulseForce(Force):
         )
 
     def get_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
+        c = validate_vector(
+            self.center, expected_dims=SUPPORTED_DIMENSIONS, name="center"
+        )
+        if (
+            sample_points is not None
+            and isinstance(sample_points, np.ndarray)
+            and sample_points.ndim == 2
+            and sample_points.shape[1] in SUPPORTED_DIMENSIONS
+        ):
+            self.validate_for_dimensions(sample_points.shape[1])
         t_norm = max(0.0, 1.0 - self._time / self.duration)
         overlays = [
             {
                 "kind": "circle",
-                "position": self.center.tolist(),
+                "position": c.tolist(),
                 "radius": max(0.2, (self.peak_impulse * t_norm) / 25.0),
                 "color": (160, 60, 60),
             }
@@ -69,9 +99,14 @@ class ExplosionImpulseForce(Force):
         return {"overlays": overlays}
 
     @classmethod
-    def get_default_parameters(cls) -> dict[str, dict[str, Any]]:
+    def get_default_parameters(cls, dimensions: int = 2) -> dict[str, dict[str, Any]]:
+        center_default = [10.0, 5.0, 5.0] if dimensions == 3 else [10.0, 5.0]
         return {
-            "center": {"type": "vector", "default": [10.0, 5.0], "label": "Center"},
+            "center": {
+                "type": "vector",
+                "default": center_default,
+                "label": "Center",
+            },
             "peak_impulse": {
                 "type": "float",
                 "default": 50.0,
@@ -99,7 +134,7 @@ class ExplosionImpulseForce(Force):
         return {
             "center": {
                 "type": "vector",
-                "default": self.center.tolist(),
+                "default": np.asarray(self.center).tolist(),
                 "label": "Center",
             },
             "peak_impulse": {
@@ -128,13 +163,23 @@ class ExplosionImpulseForce(Force):
     def update_parameters(self, config: dict[str, Any]) -> bool:
         try:
             if "center" in config:
-                self.center = np.asarray(config["center"], dtype=np.float64)
+                self.center = validate_vector(
+                    config["center"],
+                    expected_dims=SUPPORTED_DIMENSIONS,
+                    name="center",
+                )
             if "peak_impulse" in config:
-                self.peak_impulse = float(config["peak_impulse"])
+                self.peak_impulse = validate_finite_scalar(
+                    config["peak_impulse"], name="peak_impulse"
+                )
             if "duration" in config:
-                self.duration = max(1e-6, float(config["duration"]))
+                self.duration = max(
+                    1e-6, validate_finite_scalar(config["duration"], name="duration")
+                )
             if "falloff" in config:
-                self.falloff = max(0.0, float(config["falloff"]))
+                self.falloff = max(
+                    0.0, validate_finite_scalar(config["falloff"], name="falloff")
+                )
             return True
         except (ValueError, TypeError):
             return False
@@ -151,6 +196,7 @@ def _compute_explosion_impulse_force(
     dt: float,
 ) -> np.ndarray:
     n = positions.shape[0]
+    d = positions.shape[1]
     result = np.zeros_like(positions)
 
     if time > duration or n == 0:
@@ -164,18 +210,17 @@ def _compute_explosion_impulse_force(
     safe_dt = dt if dt > 1e-6 else 1e-6
 
     for i in range(n):
-        dx = positions[i, 0] - center[0]
-        dy = positions[i, 1] - center[1]
-        r2 = dx * dx + dy * dy
+        r2 = 0.0
+        for k in range(d):
+            diff = positions[i, k] - center[k]
+            r2 += diff * diff
         safe_r2 = r2 if r2 >= 1e-10 else 1e-10
         safe_r = np.sqrt(safe_r2)
-        dirs_x = dx / safe_r
-        dirs_y = dy / safe_r
         falloff_term = safe_r**falloff if falloff != 0.0 else 1.0
         if falloff_term <= 1e-12:
             falloff_term = 1e-12
         magnitude = (impulse_mag / safe_dt) / falloff_term
-        result[i, 0] = dirs_x * magnitude
-        result[i, 1] = dirs_y * magnitude
+        for k in range(d):
+            result[i, k] = ((positions[i, k] - center[k]) / safe_r) * magnitude
 
     return result

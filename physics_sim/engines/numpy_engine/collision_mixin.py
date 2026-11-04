@@ -1,11 +1,27 @@
+from typing import Protocol
+
 import numpy as np
 
 from .constants import EPS
 from .types import EntityType
 
-from typing import Protocol
+
+def _omega_cross_r(omega: np.ndarray, r_vec: np.ndarray, d: int) -> np.ndarray:
+    """Compute omega x r in 2D (scalar omega along Z) or 3D (3-vector omega)."""
+    if d == 2:
+        return np.stack([-omega * r_vec[:, 1], omega * r_vec[:, 0]], axis=1)
+    return np.cross(omega, r_vec)
+
+
+def _r_cross_j(r_vec: np.ndarray, j_vec: np.ndarray, d: int) -> np.ndarray:
+    """Compute r x J in 2D (returns scalar Z-component) or 3D (returns 3-vector)."""
+    if d == 2:
+        return r_vec[:, 0] * j_vec[:, 1] - r_vec[:, 1] * j_vec[:, 0]
+    return np.cross(r_vec, j_vec)
+
 
 class CollisionMixinAttr(Protocol):
+    _dimensions: int
     friction_enabled: bool
     _n_entities: int
     _masses: np.ndarray
@@ -15,8 +31,12 @@ class CollisionMixinAttr(Protocol):
     _dynamic_mask: np.ndarray
     _entity_types: np.ndarray
     _is_static: np.ndarray
-    _type_properties: np.ndarray
+    _type_properties: dict
     _restitutions: np.ndarray
+    _enable_rotation: np.ndarray
+    _angular_velocities: np.ndarray
+
+    def _build_non_bvh_pairs(self) -> dict[str, np.ndarray]: ...
 
 
 class CollisionMixin(CollisionMixinAttr):
@@ -34,6 +54,7 @@ class CollisionMixin(CollisionMixinAttr):
             self._resolve_ball_circle_pairs(bc)
 
     def _resolve_ball_ball_pairs(self, pairs: np.ndarray) -> None:
+        d = self._dimensions
         i_idx = pairs[:, 0]
         j_idx = pairs[:, 1]
         pos_i = self._positions[i_idx]
@@ -58,188 +79,248 @@ class CollisionMixin(CollisionMixinAttr):
         nrm = delta[idx] / dist[idx][:, None]
         rel_v = vel_i[idx] - vel_j[idx]
         v_n = np.sum(rel_v * nrm, axis=1)
-        # Mirror existing logic: skip if v_n <= 0
         mask = v_n > 0.0
-        if not np.any(mask):
-            # still resolve penetration to prevent sinking
-            pen = min_dist[idx] - dist[idx]
-            total_m = m_i[idx] + m_j[idx]
-            corr = nrm * (pen[:, None] * (m_j[idx] / total_m)[:, None])
-            np.add.at(self._positions, i_idx[idx], -corr)
-            corr_j = nrm * (pen[:, None] * (m_i[idx] / total_m)[:, None])
+
+        # Resolve penetration for all colliding pairs to prevent sinking
+        overlap_all = np.maximum(min_dist[idx] - dist[idx], 0.0)
+        if np.any(overlap_all > 0.0):
+            tm_all = m_i[idx] + m_j[idx]
+            corr_i = nrm * ((overlap_all * (m_j[idx] / tm_all))[:, None])
+            corr_j = nrm * ((overlap_all * (m_i[idx] / tm_all))[:, None])
+            np.add.at(self._positions, i_idx[idx], -corr_i)
             np.add.at(self._positions, j_idx[idx], corr_j)
+
+        if not np.any(mask):
             return
 
         sel = idx[mask]
         n = nrm[mask]
-        rel = vel_i[sel] - vel_j[sel]
-        vdot = np.sum(rel * n, axis=1)
+        vdot = v_n[mask]
         e = (e_i[sel] + e_j[sel]) * 0.5
         inv_mass = (1.0 / m_i[sel]) + (1.0 / m_j[sel])
         j_scalar = (-(1.0 + e) * vdot) / inv_mass
         imp = j_scalar[:, None] * n
 
-        # Apply impulses
-        np.add.at(self._velocities, i_idx[sel], imp / m_i[sel][:, None])
-        np.add.at(self._velocities, j_idx[sel], -imp / m_j[sel][:, None])
+        bi = i_idx[sel]
+        bj = j_idx[sel]
+        mi_sel = m_i[sel]
+        mj_sel = m_j[sel]
+        ri_sel = r_i[sel]
+        rj_sel = r_j[sel]
 
-        # Positional correction
-        dist_sel = dist[sel]
-        min_dist_sel = min_dist[sel]
-        overlap = np.maximum(min_dist_sel - dist_sel, 0.0)
-        if np.any(overlap > 0):
-            tm = m_i[sel] + m_j[sel]
-            corr_i = n * ((overlap * (m_j[sel] / tm))[:, None])
-            corr_j = n * ((overlap * (m_i[sel] / tm))[:, None])
-            np.add.at(self._positions, i_idx[sel], -corr_i)
-            np.add.at(self._positions, j_idx[sel], corr_j)
+        # Apply normal impulses
+        np.add.at(self._velocities, bi, imp / mi_sel[:, None])
+        np.add.at(self._velocities, bj, -imp / mj_sel[:, None])
 
-        # Friction
-        if getattr(self, "friction_enabled", False):
-            rel = self._velocities[i_idx[sel]] - self._velocities[j_idx[sel]]
-            v_n_comp = np.sum(rel * n, axis=1)[:, None] * n
+        if not getattr(self, "friction_enabled", False):
+            return
+
+        rot_i = self._enable_rotation[bi]
+        rot_j = self._enable_rotation[bj]
+        any_rot = rot_i | rot_j
+
+        # 1) Pairs where rotation is disabled on both balls: preserve exact non-rotational behavior
+        nr_mask = ~any_rot
+        if np.any(nr_mask):
+            bi_nr = bi[nr_mask]
+            bj_nr = bj[nr_mask]
+            n_nr = n[nr_mask]
+            mi_nr = mi_sel[nr_mask]
+            mj_nr = mj_sel[nr_mask]
+            js_nr = j_scalar[nr_mask]
+
+            rel = self._velocities[bi_nr] - self._velocities[bj_nr]
+            v_n_comp = np.sum(rel * n_nr, axis=1)[:, None] * n_nr
             v_tan = rel - v_n_comp
             tan_norm = np.linalg.norm(v_tan, axis=1)
             t_mask = tan_norm > EPS
             if np.any(t_mask):
                 t = v_tan[t_mask] / tan_norm[t_mask][:, None]
                 mu = (
-                    self._friction_coeffs[i_idx[sel][t_mask]]
-                    + self._friction_coeffs[j_idx[sel][t_mask]]
+                    self._friction_coeffs[bi_nr[t_mask]]
+                    + self._friction_coeffs[bj_nr[t_mask]]
                 ) * 0.5
-                f_imp = (mu * np.abs(j_scalar[t_mask]))[:, None] * t
+                f_imp = (mu * np.abs(js_nr[t_mask]))[:, None] * t
                 np.add.at(
                     self._velocities,
-                    i_idx[sel][t_mask],
-                    -f_imp / m_i[sel][t_mask][:, None],
+                    bi_nr[t_mask],
+                    -f_imp / mi_nr[t_mask][:, None],
                 )
                 np.add.at(
                     self._velocities,
-                    j_idx[sel][t_mask],
-                    f_imp / m_j[sel][t_mask][:, None],
+                    bj_nr[t_mask],
+                    f_imp / mj_nr[t_mask][:, None],
                 )
 
-    def _handle_ball_ball_collisions_vectorized(self) -> None:
-        n = self._n_entities
-        ball_mask = self._dynamic_mask[:n] & (self._entity_types[:n] == EntityType.BALL)
-        ball_indices = np.where(ball_mask)[0]
-        if len(ball_indices) < 2:
+        # 2) Pairs where rotation is enabled on at least one ball: standard rigid contact friction
+        if np.any(any_rot):
+            bi_r = bi[any_rot]
+            bj_r = bj[any_rot]
+            n_r = n[any_rot]
+            mi_r = mi_sel[any_rot]
+            mj_r = mj_sel[any_rot]
+            ri_r = ri_sel[any_rot]
+            rj_r = rj_sel[any_rot]
+            roti_r = rot_i[any_rot]
+            rotj_r = rot_j[any_rot]
+            jn_r = np.abs(j_scalar[any_rot])
+
+            r_vec_i = ri_r[:, None] * n_r
+            r_vec_j = -rj_r[:, None] * n_r
+
+            if d == 2:
+                omega_i = np.where(roti_r, self._angular_velocities[bi_r], 0.0)
+                omega_j = np.where(rotj_r, self._angular_velocities[bj_r], 0.0)
+            else:
+                omega_i = np.where(
+                    roti_r[:, None], self._angular_velocities[bi_r], 0.0
+                )
+                omega_j = np.where(
+                    rotj_r[:, None], self._angular_velocities[bj_r], 0.0
+                )
+
+            v_ci = self._velocities[bi_r] + _omega_cross_r(omega_i, r_vec_i, d)
+            v_cj = self._velocities[bj_r] + _omega_cross_r(omega_j, r_vec_j, d)
+            rel_c = v_ci - v_cj
+            v_tan = rel_c - np.sum(rel_c * n_r, axis=1)[:, None] * n_r
+            tan_norm = np.linalg.norm(v_tan, axis=1)
+            t_mask = tan_norm > EPS
+
+            if np.any(t_mask):
+                bi_t = bi_r[t_mask]
+                bj_t = bj_r[t_mask]
+                mi_t = mi_r[t_mask]
+                mj_t = mj_r[t_mask]
+                ri_t = ri_r[t_mask]
+                rj_t = rj_r[t_mask]
+                roti_t = roti_r[t_mask]
+                rotj_t = rotj_r[t_mask]
+                r_vec_i_t = r_vec_i[t_mask]
+                r_vec_j_t = r_vec_j[t_mask]
+                t = v_tan[t_mask] / tan_norm[t_mask][:, None]
+
+                # Solid sphere: I = 2/5 * m * r^2
+                inv_I_i = np.where(roti_t, 1.0 / (0.4 * mi_t * ri_t * ri_t), 0.0)
+                inv_I_j = np.where(rotj_t, 1.0 / (0.4 * mj_t * rj_t * rj_t), 0.0)
+
+                k_t = (
+                    (1.0 / mi_t)
+                    + (1.0 / mj_t)
+                    + inv_I_i * (ri_t * ri_t)
+                    + inv_I_j * (rj_t * rj_t)
+                )
+                jt_noslip = tan_norm[t_mask] / k_t
+                mu = (self._friction_coeffs[bi_t] + self._friction_coeffs[bj_t]) * 0.5
+                jt_mag = np.minimum(jt_noslip, mu * jn_r[t_mask])
+                jt_vec = -jt_mag[:, None] * t
+
+                np.add.at(self._velocities, bi_t, jt_vec / mi_t[:, None])
+                np.add.at(self._velocities, bj_t, -jt_vec / mj_t[:, None])
+
+                if np.any(roti_t):
+                    torque_i = _r_cross_j(r_vec_i_t, jt_vec, d)
+                    d_omega_i = (
+                        torque_i * inv_I_i
+                        if d == 2
+                        else torque_i * inv_I_i[:, None]
+                    )
+                    np.add.at(self._angular_velocities, bi_t, d_omega_i)
+
+                if np.any(rotj_t):
+                    torque_j = _r_cross_j(r_vec_j_t, -jt_vec, d)
+                    d_omega_j = (
+                        torque_j * inv_I_j
+                        if d == 2
+                        else torque_j * inv_I_j[:, None]
+                    )
+                    np.add.at(self._angular_velocities, bj_t, d_omega_j)
+
+    def _apply_ball_static_obstacle_response(
+        self,
+        bi_sel: np.ndarray,
+        oi_sel: np.ndarray,
+        n_sel: np.ndarray,
+        v_n_sel: np.ndarray,
+        overlap_sel: np.ndarray,
+    ) -> None:
+        """Apply normal impulse, positional separation, and friction for ball vs static obstacle."""
+        d = self._dimensions
+        be = self._restitutions[bi_sel]
+        mb = self._masses[bi_sel]
+        rb = self._type_properties[EntityType.BALL]["radius"][bi_sel]
+
+        # Normal reflection (jn_over_m > 0 since v_n_sel < 0)
+        jn_over_m = -(1.0 + be) * v_n_sel
+        np.add.at(self._velocities, bi_sel, jn_over_m[:, None] * n_sel)
+
+        # Positional separation
+        pos_overlap = np.maximum(overlap_sel, 0.0)
+        if np.any(pos_overlap > 0.0):
+            np.add.at(self._positions, bi_sel, n_sel * pos_overlap[:, None])
+
+        if not getattr(self, "friction_enabled", False):
             return
 
-        positions = self._positions[ball_indices]
-        velocities = self._velocities[ball_indices]
-        masses = self._masses[ball_indices]
-        radii = self._type_properties[EntityType.BALL]["radius"][ball_indices]
-        restitutions = self._restitutions[ball_indices]
+        rot_b = self._enable_rotation[bi_sel]
 
-        n_balls = len(ball_indices)
-        for i in range(n_balls):
-            for j in range(i + 1, n_balls):
-                delta = positions[j] - positions[i]
-                distance = np.linalg.norm(delta)
-                min_distance = radii[i] + radii[j]
-                if distance < min_distance and distance > EPS:
-                    normal = delta / distance
-                    relative_velocity = velocities[i] - velocities[j]
-                    v_normal = np.dot(relative_velocity, normal)
-                    if v_normal <= 0:
-                        continue
+        # 1) Non-rotating balls: preserve exact existing friction behavior
+        nr_mask = ~rot_b
+        if np.any(nr_mask):
+            bi_nr = bi_sel[nr_mask]
+            oi_nr = oi_sel[nr_mask]
+            n_nr = n_sel[nr_mask]
+            jn_om_nr = jn_over_m[nr_mask]
 
-                    restitution = (restitutions[i] + restitutions[j]) / 2.0
-                    impulse_scalar = (-(1.0 + restitution) * v_normal) / (
-                        1.0 / masses[i] + 1.0 / masses[j]
-                    )
-                    impulse = impulse_scalar * normal
-                    velocities[i] += impulse / masses[i]
-                    velocities[j] -= impulse / masses[j]
+            vel_b = self._velocities[bi_nr]
+            tangential = vel_b - np.sum(vel_b * n_nr, axis=1)[:, None] * n_nr
+            tan_speed = np.linalg.norm(tangential, axis=1)
+            tmask = tan_speed > EPS
+            if np.any(tmask):
+                t = tangential[tmask] / tan_speed[tmask][:, None]
+                mu = (
+                    self._friction_coeffs[bi_nr[tmask]]
+                    + self._friction_coeffs[oi_nr[tmask]]
+                ) * 0.5
+                f_imp = (mu * jn_om_nr[tmask])[:, None] * t
+                np.add.at(self._velocities, bi_nr[tmask], -f_imp)
 
-                    overlap = min_distance - distance
-                    if overlap > 0:
-                        total_mass = masses[i] + masses[j]
-                        positions[i] -= normal * overlap * (masses[j] / total_mass)
-                        positions[j] += normal * overlap * (masses[i] / total_mass)
+        # 2) Rotating balls: standard rigid contact friction driving contact slip toward zero
+        if np.any(rot_b):
+            bi_r = bi_sel[rot_b]
+            oi_r = oi_sel[rot_b]
+            n_r = n_sel[rot_b]
+            mb_r = mb[rot_b]
+            rb_r = rb[rot_b]
+            jn_r = mb_r * jn_over_m[rot_b]
 
-                    if self.friction_enabled:
-                        relative_velocity = velocities[i] - velocities[j]
-                        v_normal_component = np.dot(relative_velocity, normal) * normal
-                        tangential_velocity = relative_velocity - v_normal_component
-                        tangential_speed = np.linalg.norm(tangential_velocity)
-                        if tangential_speed > EPS:
-                            tangent = tangential_velocity / tangential_speed
-                            friction_coeff = (
-                                self._friction_coeffs[ball_indices[i]]
-                                + self._friction_coeffs[ball_indices[j]]
-                            ) / 2.0
-                            friction_scalar = friction_coeff * abs(impulse_scalar)
-                            friction_impulse = friction_scalar * tangent
-                            velocities[i] -= friction_impulse / masses[i]
-                            velocities[j] += friction_impulse / masses[j]
+            r_vec_b = -rb_r[:, None] * n_r
+            omega_b = self._angular_velocities[bi_r]
+            v_cb = self._velocities[bi_r] + _omega_cross_r(omega_b, r_vec_b, d)
+            v_tan = v_cb - np.sum(v_cb * n_r, axis=1)[:, None] * n_r
+            tan_norm = np.linalg.norm(v_tan, axis=1)
+            tmask = tan_norm > EPS
 
-        self._positions[ball_indices] = positions
-        self._velocities[ball_indices] = velocities
+            if np.any(tmask):
+                bi_t = bi_r[tmask]
+                oi_t = oi_r[tmask]
+                mb_t = mb_r[tmask]
+                rb_t = rb_r[tmask]
+                r_vec_b_t = r_vec_b[tmask]
+                t = v_tan[tmask] / tan_norm[tmask][:, None]
 
-    def _handle_ball_obstacle_collisions_vectorized(self) -> None:
-        self._handle_ball_circle_obstacle_collisions_vectorized()
-        self._handle_ball_rectangle_obstacle_collisions_vectorized()
+                inv_I_b = 1.0 / (0.4 * mb_t * rb_t * rb_t)
+                k_t = (1.0 / mb_t) + inv_I_b * (rb_t * rb_t)
+                jt_noslip = tan_norm[tmask] / k_t
+                mu = (self._friction_coeffs[bi_t] + self._friction_coeffs[oi_t]) * 0.5
+                jt_mag = np.minimum(jt_noslip, mu * jn_r[tmask])
+                jt_vec = -jt_mag[:, None] * t
 
-    def _handle_ball_circle_obstacle_collisions_vectorized(self) -> None:
-        n = self._n_entities
-        ball_mask = self._dynamic_mask[:n] & (self._entity_types[:n] == EntityType.BALL)
-        circle_mask = self._is_static[:n] & (
-            self._entity_types[:n] == EntityType.CIRCLE_OBSTACLE
-        )
-        ball_indices = np.where(ball_mask)[0]
-        circle_indices = np.where(circle_mask)[0]
-        if len(ball_indices) == 0 or len(circle_indices) == 0:
-            return
-
-        ball_positions = self._positions[ball_indices]
-        ball_velocities = self._velocities[ball_indices]
-        ball_radii = self._type_properties[EntityType.BALL]["radius"][ball_indices]
-        ball_restitutions = self._restitutions[ball_indices]
-
-        circle_positions = self._positions[circle_indices]
-        circle_radii = self._type_properties[EntityType.CIRCLE_OBSTACLE]["radius"][
-            circle_indices
-        ]
-
-        for i, ball_idx in enumerate(ball_indices):
-            for j, circle_idx in enumerate(circle_indices):
-                delta = ball_positions[i] - circle_positions[j]
-                distance = np.linalg.norm(delta)
-                min_distance = ball_radii[i] + circle_radii[j]
-                if distance < min_distance and distance > EPS:
-                    normal = delta / distance
-                    v_normal = np.dot(ball_velocities[i], normal)
-                    if v_normal >= 0:
-                        continue
-                    ball_velocities[i] -= (
-                        (1.0 + ball_restitutions[i]) * v_normal * normal
-                    )
-                    overlap = min_distance - distance
-                    if overlap > 0:
-                        ball_positions[i] += normal * overlap
-
-                    if self.friction_enabled:
-                        tangential_velocity = (
-                            ball_velocities[i]
-                            - np.dot(ball_velocities[i], normal) * normal
-                        )
-                        tangential_speed = np.linalg.norm(tangential_velocity)
-                        if tangential_speed > EPS:
-                            tangent = tangential_velocity / tangential_speed
-                            friction_coeff = (
-                                self._friction_coeffs[ball_idx]
-                                + self._friction_coeffs[circle_idx]
-                            ) / 2.0
-                            normal_impulse = (1.0 + ball_restitutions[i]) * abs(
-                                v_normal
-                            )
-                            friction_impulse = friction_coeff * normal_impulse * tangent
-                            ball_velocities[i] -= friction_impulse
-
-        self._positions[ball_indices] = ball_positions
-        self._velocities[ball_indices] = ball_velocities
+                np.add.at(self._velocities, bi_t, jt_vec / mb_t[:, None])
+                torque_b = _r_cross_j(r_vec_b_t, jt_vec, d)
+                d_omega_b = (
+                    torque_b * inv_I_b if d == 2 else torque_b * inv_I_b[:, None]
+                )
+                np.add.at(self._angular_velocities, bi_t, d_omega_b)
 
     def _resolve_ball_circle_pairs(self, pairs: np.ndarray) -> None:
         bi = pairs[:, 0]
@@ -247,7 +328,6 @@ class CollisionMixin(CollisionMixinAttr):
         bp = self._positions[bi]
         bv = self._velocities[bi]
         br = self._type_properties[EntityType.BALL]["radius"][bi]
-        be = self._restitutions[bi]
 
         cp = self._positions[ci]
         cr = self._type_properties[EntityType.CIRCLE_OBSTACLE]["radius"][ci]
@@ -258,218 +338,114 @@ class CollisionMixin(CollisionMixinAttr):
         collide = (dist < min_dist) & (dist > EPS)
         if not np.any(collide):
             return
+
         idx = np.where(collide)[0]
         n = delta[idx] / dist[idx][:, None]
         v_n = np.sum(bv[idx] * n, axis=1)
         move_mask = v_n < 0.0
         if not np.any(move_mask):
             return
+
         sel = idx[move_mask]
         n_sel = n[move_mask]
-        # Reflect velocity along normal with restitution
-        jn = (1.0 + be[sel]) * v_n[move_mask]
-        self._velocities[bi[sel]] -= jn[:, None] * n_sel
-
-        # Positional correction
-        overlap = min_dist[sel] - dist[sel]
-        if np.any(overlap > 0):
-            self._positions[bi[sel]] += n_sel * overlap[:, None]
-
-        if getattr(self, "friction_enabled", False):
-            tangential = self._velocities[bi[sel]] - (
-                np.sum(self._velocities[bi[sel]] * n_sel, axis=1)[:, None] * n_sel
-            )
-            tan_speed = np.linalg.norm(tangential, axis=1)
-            tmask = tan_speed > EPS
-            if np.any(tmask):
-                t = tangential[tmask] / tan_speed[tmask][:, None]
-                mu = (
-                    self._friction_coeffs[bi[sel][tmask]]
-                    + self._friction_coeffs[ci[sel][tmask]]
-                ) * 0.5
-                normal_imp = (1.0 + be[sel][tmask]) * np.abs(v_n[move_mask][tmask])
-                f_imp = (mu * normal_imp)[:, None] * t
-                self._velocities[bi[sel][tmask]] -= f_imp
-
-    def _handle_ball_rectangle_obstacle_collisions_vectorized(self) -> None:
-        n = self._n_entities
-        ball_mask = self._dynamic_mask[:n] & (self._entity_types[:n] == EntityType.BALL)
-        rect_mask = self._is_static[:n] & (
-            self._entity_types[:n] == EntityType.RECTANGLE_OBSTACLE
+        overlap_sel = min_dist[sel] - dist[sel]
+        self._apply_ball_static_obstacle_response(
+            bi_sel=bi[sel],
+            oi_sel=ci[sel],
+            n_sel=n_sel,
+            v_n_sel=v_n[move_mask],
+            overlap_sel=overlap_sel,
         )
-        ball_indices = np.where(ball_mask)[0]
-        rect_indices = np.where(rect_mask)[0]
-        if len(ball_indices) == 0 or len(rect_indices) == 0:
-            return
-
-        ball_positions = self._positions[ball_indices]
-        ball_velocities = self._velocities[ball_indices]
-        ball_radii = self._type_properties[EntityType.BALL]["radius"][ball_indices]
-        ball_restitutions = self._restitutions[ball_indices]
-
-        rect_positions = self._positions[rect_indices]
-        rect_widths = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["width"][
-            rect_indices
-        ]
-        rect_heights = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["height"][
-            rect_indices
-        ]
-
-        for i, ball_idx in enumerate(ball_indices):
-            for j, rect_idx in enumerate(rect_indices):
-                rect_x = rect_positions[j][0]
-                rect_y = rect_positions[j][1]
-                half_width = rect_widths[j] / 2.0
-                half_height = rect_heights[j] / 2.0
-
-                rect_left = rect_x - half_width
-                rect_right = rect_x + half_width
-                rect_bottom = rect_y - half_height
-                rect_top = rect_y + half_height
-
-                ball_x = ball_positions[i][0]
-                ball_y = ball_positions[i][1]
-
-                closest_x = np.clip(ball_x, rect_left, rect_right)
-                closest_y = np.clip(ball_y, rect_bottom, rect_top)
-
-                delta_x = ball_x - closest_x
-                delta_y = ball_y - closest_y
-                distance = np.sqrt(delta_x**2 + delta_y**2)
-
-                if distance < ball_radii[i]:
-                    if distance < EPS:
-                        dist_left = abs(ball_x - rect_left)
-                        dist_right = abs(ball_x - rect_right)
-                        dist_bottom = abs(ball_y - rect_bottom)
-                        dist_top = abs(ball_y - rect_top)
-                        min_dist = min(dist_left, dist_right, dist_bottom, dist_top)
-                        if min_dist == dist_left:
-                            normal = np.array([-1.0, 0.0])
-                            overlap = ball_radii[i] + dist_left
-                        elif min_dist == dist_right:
-                            normal = np.array([1.0, 0.0])
-                            overlap = ball_radii[i] + dist_right
-                        elif min_dist == dist_bottom:
-                            normal = np.array([0.0, -1.0])
-                            overlap = ball_radii[i] + dist_bottom
-                        else:
-                            normal = np.array([0.0, 1.0])
-                            overlap = ball_radii[i] + dist_top
-                    else:
-                        normal = np.array([delta_x / distance, delta_y / distance])
-                        overlap = ball_radii[i] - distance
-
-                    v_normal = np.dot(ball_velocities[i], normal)
-                    if v_normal >= 0:
-                        continue
-
-                    ball_velocities[i] -= (
-                        (1.0 + ball_restitutions[i]) * v_normal * normal
-                    )
-                    if overlap > 0:
-                        ball_positions[i] += normal * overlap
-
-                    if self.friction_enabled:
-                        tangential_velocity = (
-                            ball_velocities[i]
-                            - np.dot(ball_velocities[i], normal) * normal
-                        )
-                        tangential_speed = np.linalg.norm(tangential_velocity)
-                        if tangential_speed > EPS:
-                            tangent = tangential_velocity / tangential_speed
-                            friction_coeff = (
-                                self._friction_coeffs[ball_idx]
-                                + self._type_properties[EntityType.RECTANGLE_OBSTACLE][
-                                    "friction_coefficient"
-                                ][j]
-                            ) / 2.0
-                            normal_impulse = (1.0 + ball_restitutions[i]) * abs(
-                                v_normal
-                            )
-                            friction_impulse = friction_coeff * normal_impulse * tangent
-                            ball_velocities[i] -= friction_impulse
-
-        self._positions[ball_indices] = ball_positions
-        self._velocities[ball_indices] = ball_velocities
 
     def _resolve_ball_rectangle_pairs(self, pairs: np.ndarray) -> None:
+        d = self._dimensions
         bi = pairs[:, 0]
         ri = pairs[:, 1]
         bp = self._positions[bi]
         bv = self._velocities[bi]
         br = self._type_properties[EntityType.BALL]["radius"][bi]
-        be = self._restitutions[bi]
 
         rp = self._positions[ri]
         rw = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["width"][ri]
         rh = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["height"][ri]
 
-        rect_left = rp[:, 0] - 0.5 * rw
-        rect_right = rp[:, 0] + 0.5 * rw
-        rect_bottom = rp[:, 1] - 0.5 * rh
-        rect_top = rp[:, 1] + 0.5 * rh
+        half_extents = np.empty((len(ri), d), dtype=np.float64)
+        half_extents[:, 0] = 0.5 * rw
+        half_extents[:, 1] = 0.5 * rh
+        if d == 3:
+            depth_list = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["depth"]
+            rd = np.array([float(depth_list[k]) for k in ri], dtype=np.float64)
+            half_extents[:, 2] = 0.5 * rd
 
-        closest_x = np.clip(bp[:, 0], rect_left, rect_right)
-        closest_y = np.clip(bp[:, 1], rect_bottom, rect_top)
-        dx = bp[:, 0] - closest_x
-        dy = bp[:, 1] - closest_y
-        dist = np.sqrt(dx * dx + dy * dy)
+        box_min = rp - half_extents
+        box_max = rp + half_extents
+
+        closest = np.clip(bp, box_min, box_max)
+        delta = bp - closest
+        dist = np.linalg.norm(delta, axis=1)
         collide = dist < br
         if not np.any(collide):
             return
 
         idx = np.where(collide)[0]
-        # normals for non-degenerate
         nz = dist[idx] > EPS
-        normals = np.zeros((len(idx), 2), dtype=np.float64)
-        normals[nz, 0] = dx[idx][nz] / dist[idx][nz]
-        normals[nz, 1] = dy[idx][nz] / dist[idx][nz]
+        normals = np.zeros((len(idx), d), dtype=np.float64)
+        overlaps = np.zeros((len(idx),), dtype=np.float64)
 
-        # degenerate: choose nearest face normal
+        if np.any(nz):
+            normals[nz] = delta[idx][nz] / dist[idx][nz][:, None]
+            overlaps[nz] = br[idx][nz] - dist[idx][nz]
+
         dz = ~nz
         if np.any(dz):
             ii = idx[dz]
-            dl = np.abs(bp[ii, 0] - rect_left[ii])
-            dr = np.abs(bp[ii, 0] - rect_right[ii])
-            db = np.abs(bp[ii, 1] - rect_bottom[ii])
-            dt = np.abs(bp[ii, 1] - rect_top[ii])
-            m = np.stack([dl, dr, db, dt], axis=1)
-            arg = np.argmin(m, axis=1)
-            # left,right,bottom,top
-            normals_d = np.zeros((len(ii), 2), dtype=np.float64)
-            normals_d[arg == 0] = np.array([-1.0, 0.0])
-            normals_d[arg == 1] = np.array([1.0, 0.0])
-            normals_d[arg == 2] = np.array([0.0, -1.0])
-            normals_d[arg == 3] = np.array([0.0, 1.0])
+            face_dists_cols = []
+            for axis in range(d):
+                face_dists_cols.append(np.abs(bp[ii, axis] - box_min[ii, axis]))
+                face_dists_cols.append(np.abs(bp[ii, axis] - box_max[ii, axis]))
+            face_dists = np.stack(face_dists_cols, axis=1)
+            face_arg = np.argmin(face_dists, axis=1)
+            rows = np.arange(len(ii))
+            min_face_dist = face_dists[rows, face_arg]
+            axis_chosen = face_arg // 2
+            sign_chosen = np.where(face_arg % 2 == 0, -1.0, 1.0)
+            normals_d = np.zeros((len(ii), d), dtype=np.float64)
+            normals_d[rows, axis_chosen] = sign_chosen
             normals[dz] = normals_d
+            overlaps[dz] = br[ii] + min_face_dist
 
         v_n = np.sum(bv[idx] * normals, axis=1)
         move_mask = v_n < 0.0
         if not np.any(move_mask):
             return
+
         sel = idx[move_mask]
-        n = normals[move_mask]
-        self._velocities[bi[sel]] -= ((1.0 + be[sel]) * v_n[move_mask])[:, None] * n
+        self._apply_ball_static_obstacle_response(
+            bi_sel=bi[sel],
+            oi_sel=ri[sel],
+            n_sel=normals[move_mask],
+            v_n_sel=v_n[move_mask],
+            overlap_sel=overlaps[move_mask],
+        )
 
-        overlap = br[sel] - dist[sel]
-        if np.any(overlap > 0):
-            self._positions[bi[sel]] += n * overlap[:, None]
+    def _handle_ball_ball_collisions_vectorized(self) -> None:
+        pairs = self._build_non_bvh_pairs()["ball_ball"]
+        if pairs.size:
+            self._resolve_ball_ball_pairs(pairs)
 
-        if getattr(self, "friction_enabled", False):
-            tangential = self._velocities[bi[sel]] - (
-                np.sum(self._velocities[bi[sel]] * n, axis=1)[:, None] * n
-            )
-            tan_speed = np.linalg.norm(tangential, axis=1)
-            tmask = tan_speed > EPS
-            if np.any(tmask):
-                t = tangential[tmask] / tan_speed[tmask][:, None]
-                mu = (
-                    self._friction_coeffs[bi[sel][tmask]]
-                    + self._type_properties[EntityType.RECTANGLE_OBSTACLE][
-                        "friction_coefficient"
-                    ][ri[sel][tmask]]
-                ) * 0.5
-                normal_imp = (1.0 + be[sel][tmask]) * np.abs(v_n[move_mask][tmask])
-                f_imp = (mu * normal_imp)[:, None] * t
-                self._velocities[bi[sel][tmask]] -= f_imp
+    def _handle_ball_obstacle_collisions_vectorized(self) -> None:
+        pairs = self._build_non_bvh_pairs()
+        if pairs["ball_rect"].size:
+            self._resolve_ball_rectangle_pairs(pairs["ball_rect"])
+        if pairs["ball_circle"].size:
+            self._resolve_ball_circle_pairs(pairs["ball_circle"])
+
+    def _handle_ball_circle_obstacle_collisions_vectorized(self) -> None:
+        pairs = self._build_non_bvh_pairs()["ball_circle"]
+        if pairs.size:
+            self._resolve_ball_circle_pairs(pairs)
+
+    def _handle_ball_rectangle_obstacle_collisions_vectorized(self) -> None:
+        pairs = self._build_non_bvh_pairs()["ball_rect"]
+        if pairs.size:
+            self._resolve_ball_rectangle_pairs(pairs)

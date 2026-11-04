@@ -1,12 +1,11 @@
 import numpy as np
+
 from .types import EntityType
 
 
 class BoundaryMixin:
     def _handle_boundary_collisions_vectorized(self) -> None:
-        width, height = self.bounds
         n = self._n_entities
-
         ball_mask = self._dynamic_mask[:n] & (self._entity_types[:n] == EntityType.BALL)
         ball_indices = np.where(ball_mask)[0]
         if len(ball_indices) == 0:
@@ -14,34 +13,15 @@ class BoundaryMixin:
 
         radii = self._type_properties[EntityType.BALL]["radius"][ball_indices]
 
-        left_collision = self._positions[ball_indices, 0] - radii < 0
-        if left_collision.any():
-            self._positions[ball_indices[left_collision], 0] = radii[left_collision]
-            self._velocities[ball_indices[left_collision], 0] *= -self._restitutions[
-                ball_indices[left_collision]
-            ]
+        for axis, bound in enumerate(self.bounds):
+            low_collision = self._positions[ball_indices, axis] - radii < 0.0
+            if low_collision.any():
+                hit = ball_indices[low_collision]
+                self._positions[hit, axis] = radii[low_collision]
+                self._velocities[hit, axis] *= -self._restitutions[hit]
 
-        right_collision = self._positions[ball_indices, 0] + radii > width
-        if right_collision.any():
-            self._positions[ball_indices[right_collision], 0] = (
-                width - radii[right_collision]
-            )
-            self._velocities[ball_indices[right_collision], 0] *= -self._restitutions[
-                ball_indices[right_collision]
-            ]
-
-        bottom_collision = self._positions[ball_indices, 1] - radii < 0
-        if bottom_collision.any():
-            self._positions[ball_indices[bottom_collision], 1] = radii[bottom_collision]
-            self._velocities[ball_indices[bottom_collision], 1] *= -self._restitutions[
-                ball_indices[bottom_collision]
-            ]
-
-        top_collision = self._positions[ball_indices, 1] + radii > height
-        if top_collision.any():
-            self._positions[ball_indices[top_collision], 1] = (
-                height - radii[top_collision]
-            )
-            self._velocities[ball_indices[top_collision], 1] *= -self._restitutions[
-                ball_indices[top_collision]
-            ]
+            high_collision = self._positions[ball_indices, axis] + radii > bound
+            if high_collision.any():
+                hit = ball_indices[high_collision]
+                self._positions[hit, axis] = bound - radii[high_collision]
+                self._velocities[hit, axis] *= -self._restitutions[hit]

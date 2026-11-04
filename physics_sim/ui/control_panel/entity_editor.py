@@ -46,10 +46,11 @@ def _clamp(value, meta: dict):
 
 
 class EntityEditorPanel:
-    """Persistent entity editor panel for adding/editing entities."""
+    """Persistent entity editor panel for adding/editing entities in 2D and 3D."""
 
-    def __init__(self, button_width: int | None = None):
+    def __init__(self, button_width: int | None = None, dimensions: int = 2):
         self.button_width = button_width
+        self.dimensions: int = int(dimensions)
         self.mode = "idle"  # idle, add, edit
         self.entity_class = None
         self.entity_instance = None
@@ -59,7 +60,6 @@ class EntityEditorPanel:
         self.editor_color_fields: dict[str, InputField] = {}
         self.editor_bool_fields: dict[str, CheckBox] = {}
         self.editor_color_swatches: dict[str, ColorSwatch] = {}
-        # Kept for API compatibility with the previous implementation
         self.editor_color_buttons: dict = {}
         self.editor_current_colors: dict[str, tuple[int, int, int]] = {}
         self.validation_errors: list[str] = []
@@ -111,13 +111,23 @@ class EntityEditorPanel:
         self.error_label = TextLabel("", font_size=11, color=ERROR_COLOR, min_height=0)
         self.layout.add_widget(self.error_label)
 
+    def _get_class_defaults(self, entity_class: type) -> dict[str, dict]:
+        try:
+            return entity_class.get_default_parameters(dimensions=self.dimensions)
+        except TypeError:
+            return entity_class.get_default_parameters()
+
     def _build_add_mode(self):
         """Build add mode UI with entity parameters."""
         self._reset()
         if not self.entity_class:
             return
         self.layout.add_widget(
-            TextLabel(f"Add {self.entity_class.__name__}", font_size=14, bold=True)
+            TextLabel(
+                f"Add {self.entity_class.__name__} ({self.dimensions}D)",
+                font_size=14,
+                bold=True,
+            )
         )
         self.layout.add_widget(
             TextLabel(
@@ -126,7 +136,7 @@ class EntityEditorPanel:
                 color=MUTED_TEXT_COLOR,
             )
         )
-        self.editor_parameters = self.entity_class.get_default_parameters()
+        self.editor_parameters = self._get_class_defaults(self.entity_class)
         self._build_fields()
 
     def _build_edit_mode(self):
@@ -165,7 +175,6 @@ class EntityEditorPanel:
         return inp
 
     def _add_input_field(self, param_name: str, label: str, default_value):
-        """Add a scalar input field."""
         self._add_label(label)
         param_type = self.editor_parameters[param_name].get("type")
         inp = self._new_input(_format_scalar(default_value, param_type))
@@ -173,21 +182,21 @@ class EntityEditorPanel:
         self.layout.add_widget(inp)
 
     def _add_vector_field(self, param_name: str, label: str, default_value):
-        """Add a vector field for [x, y] input."""
         self._add_label(label)
         inp = self._new_input(format_vector_for_display(default_value))
         self.editor_vector_fields[param_name] = inp
         self.layout.add_widget(inp)
 
     def _add_color_field(self, param_name: str, label: str, default_value):
-        """Add an RGB color field with live preview."""
         self._add_label(f"{label} [R, G, B] (0-255)")
         color = sanitize_color(default_value)
         self.editor_current_colors[param_name] = color
         row = hbox(spacing=6, height=dp(30))
         inp = self._new_input(format_vector_for_display(color))
         swatch = ColorSwatch(color)
-        inp.bind(text=lambda _inst, text, name=param_name: self._on_color_text(name, text))
+        inp.bind(
+            text=lambda _inst, text, name=param_name: self._on_color_text(name, text)
+        )
         row.add_widget(inp)
         row.add_widget(swatch)
         self.editor_color_fields[param_name] = inp
@@ -196,7 +205,12 @@ class EntityEditorPanel:
 
     def _add_bool_field(self, param_name: str, label: str, default_value):
         row = hbox(spacing=6, height=dp(30))
-        cb = CheckBox(active=bool(default_value), size_hint_x=None, width=dp(30), color=(0, 0, 0, 1))
+        cb = CheckBox(
+            active=bool(default_value),
+            size_hint_x=None,
+            width=dp(30),
+            color=(0, 0, 0, 1),
+        )
         row.add_widget(cb)
         row.add_widget(TextLabel(label, font_size=12))
         self.editor_bool_fields[param_name] = cb
@@ -221,17 +235,25 @@ class EntityEditorPanel:
 
     # ------------------------------------------------------------------ callbacks
     def _on_save_clicked(self, *_):
-        """Handle save button click."""
         if self.on_save:
             params = self.get_parameters()
             self.on_save(params)
 
     def _on_delete_clicked(self, *_):
-        """Handle delete button click."""
         if self.on_delete and self.entity_instance is not None:
             self.on_delete(self.entity_instance.id)
 
     # ------------------------------------------------------------------ public API
+    def set_dimensions(self, dimensions: int):
+        """Update active spatial dimensionality (2 or 3)."""
+        if dimensions not in (2, 3):
+            raise ValueError(f"Unsupported dimensions: {dimensions}")
+        self.dimensions = int(dimensions)
+        if self.mode == "add" and self.entity_class is not None:
+            self._build_add_mode()
+        elif self.mode == "edit":
+            self.clear()
+
     def set_entity_type(self, entity_class: type):
         """Set entity type for adding."""
         self.entity_class = entity_class
@@ -258,11 +280,6 @@ class EntityEditorPanel:
             self.error_label.text = "\n".join(self.validation_errors)
 
     def get_parameters(self) -> dict[str, object]:
-        """Get current parameter values parsed from the input widgets.
-
-        Invalid input falls back to the parameter's current/default value and
-        numeric values are clamped to the parameter's min/max range.
-        """
         data: dict[str, object] = {}
         errors: list[str] = []
 
@@ -311,7 +328,9 @@ class EntityEditorPanel:
                     raise ValueError
                 data[name] = values
             except ValueError:
-                errors.append(f"{meta.get('label', name)}: invalid vector, kept previous value")
+                errors.append(
+                    f"{meta.get('label', name)}: invalid vector, kept previous value"
+                )
                 data[name] = [float(v) for v in default]
 
         for name, cb in self.editor_bool_fields.items():
@@ -324,34 +343,26 @@ class EntityEditorPanel:
     def get_entity_object(
         self, position: np.ndarray, entity_id: str | None = None
     ) -> Entity | None:
-        """Build and return a fully constructed entity.
-
-        Args:
-            position: Position for the entity (from click location)
-            entity_id: Optional explicit (unique) id for a newly created entity
-
-        Returns:
-            Fully constructed entity ready to add to engine, or None
-        """
+        """Build and return a fully constructed entity."""
         params = self.get_parameters()
 
         if self.mode == "add" and self.entity_class:
             params.pop("position", None)
-            if "velocity" in params:
-                params["velocity"] = np.asarray(params["velocity"], dtype=np.float64)
+            for vec_key in ("velocity", "angular_velocity", "orientation"):
+                if vec_key in params and isinstance(params[vec_key], (list, tuple)):
+                    params[vec_key] = np.asarray(params[vec_key], dtype=np.float64)
             if entity_id is not None:
                 params["entity_id"] = entity_id
             return self.entity_class(
                 position=np.asarray(position, dtype=np.float64), **params
             )
-        elif self.mode == "edit" and self.entity_instance:
+        if self.mode == "edit" and self.entity_instance:
             self.entity_instance.update_physics_data(params)
             return self.entity_instance
 
         return None
 
     def get_layout(self):
-        """Get the widget layout."""
         return self.layout
 
 

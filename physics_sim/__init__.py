@@ -19,6 +19,12 @@ __all__: list[str] = [
     "Force",
     "LinearGravityForce",
     "DragForce",
+    "CentralGravityForce",
+    "VortexForce",
+    "ExplosionImpulseForce",
+    "SpringTetherPBDForce",
+    "WireConstraintPBDForce",
+    "PairwiseDistancePBDForce",
     "SimulationConfig",
     "Simulator",
 ]
@@ -32,17 +38,21 @@ from physics_sim.core import (
 )
 from physics_sim.engines import NumpyPhysicsEngine
 from physics_sim.entities import Ball, CircleObstacle, RectangleObstacle
-from physics_sim.forces import DragForce, LinearGravityForce
+from physics_sim.forces import (
+    CentralGravityForce,
+    DragForce,
+    ExplosionImpulseForce,
+    LinearGravityForce,
+    PairwiseDistancePBDForce,
+    SpringTetherPBDForce,
+    VortexForce,
+    WireConstraintPBDForce,
+)
 from physics_sim.simulation.config import SimulationConfig
 
 
 def __getattr__(name: str):
-    """Lazily import Kivy dependent objects.
-
-    Importing Kivy's window module opens a window, so the renderer and the
-    simulator are only imported when actually requested. This keeps the
-    engine/entities/forces usable headless (tests, notebooks).
-    """
+    """Lazily import Kivy dependent objects."""
     if name == "KivyRenderer":
         from physics_sim.rendering import KivyRenderer
 

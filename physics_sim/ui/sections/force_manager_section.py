@@ -43,6 +43,7 @@ class ForceManagerSection(BaseSection):
         region: LayoutRegion | None = None,
         forces: list[type] | None = None,
         items_per_page: int = 3,
+        dimensions: int = 2,
         **kwargs,
     ):
         super().__init__(region, background_color=PANEL_BG, **kwargs)
@@ -50,20 +51,21 @@ class ForceManagerSection(BaseSection):
         self.padding = [dp(8), dp(6)]
         self.spacing = dp(8)
 
+        self.dimensions: int = int(dimensions)
         self.items_per_page = max(1, int(items_per_page))
         self._available_force_types: list[type] = list(forces or [])
         self.total_pages = max(
-            1, (len(self._available_force_types) + self.items_per_page - 1) // self.items_per_page
+            1,
+            (len(self._available_force_types) + self.items_per_page - 1)
+            // self.items_per_page,
         )
         self.current_page = 0
         self._active_forces: dict[str, object] = {}
 
-        # Editing state
         self.edited_force_instance: object | None = None
         self.force_parameters: dict[str, dict[str, Any]] = {}
         self.validation_errors: list[str] = []
 
-        # Widget references
         self.force_checkboxes: dict[str, FlatButton] = {}
         self.edit_buttons: dict[str, FlatButton] = {}
         self.force_param_fields: dict[str, InputField] = {}
@@ -71,7 +73,6 @@ class ForceManagerSection(BaseSection):
         self.force_bool_fields: dict[str, CheckBox] = {}
         self._cached_field_values: dict[str, str] = {}
 
-        # Callbacks
         self.on_force_toggle = None
         self.on_force_params_update = None
 
@@ -120,16 +121,17 @@ class ForceManagerSection(BaseSection):
     def _save_field_values(self):
         if self.edited_force_instance:
             self._cached_field_values.clear()
-            for name, field in {**self.force_param_fields, **self.force_vector_fields}.items():
+            for name, field in {
+                **self.force_param_fields,
+                **self.force_vector_fields,
+            }.items():
                 self._cached_field_values[name] = field.text
 
     def _build_ui(self):
-        """Build complete UI: force list (left) and parameter editor (right)."""
         self._build_force_list()
         self._build_parameter_editor()
 
     def _build_force_list(self):
-        """Build force rows (toggle button, name, edit button) for current page."""
         content = self.list_scroll.content
         content.clear_widgets()
         self.force_checkboxes.clear()
@@ -147,17 +149,25 @@ class ForceManagerSection(BaseSection):
                 width=dp(48),
                 height=dp(30),
             )
-            toggle.bind(on_release=lambda _b, fc=force_class: self._on_checkbox_click(fc))
+            toggle.bind(
+                on_release=lambda _b, fc=force_class: self._on_checkbox_click(fc)
+            )
             row.add_widget(toggle)
             self.force_checkboxes[force_name] = toggle
 
-            row.add_widget(TextLabel(force_name, font_size=13, bold=True, min_height=dp(30)))
+            row.add_widget(
+                TextLabel(force_name, font_size=13, bold=True, min_height=dp(30))
+            )
 
-            edit_btn = FlatButton("Edit", size_hint_x=None, width=dp(56), height=dp(30))
+            edit_btn = FlatButton(
+                "Edit", size_hint_x=None, width=dp(56), height=dp(30)
+            )
             if is_active:
                 force_instance = self._active_forces[force_name]
                 edit_btn.bind(
-                    on_release=lambda _b, fi=force_instance: self._on_force_label_click(fi)
+                    on_release=lambda _b, fi=force_instance: self._on_force_label_click(
+                        fi
+                    )
                 )
             else:
                 edit_btn.disabled = True
@@ -168,7 +178,6 @@ class ForceManagerSection(BaseSection):
         self._update_page_text()
 
     def _build_parameter_editor(self):
-        """Build the parameter editor for the force being edited."""
         content = self.editor_scroll.content
         content.clear_widgets()
         self.force_param_fields.clear()
@@ -178,7 +187,9 @@ class ForceManagerSection(BaseSection):
 
         if not self.edited_force_instance:
             self.force_parameters = {}
-            content.add_widget(TextLabel("Force Parameters", font_size=14, bold=True))
+            content.add_widget(
+                TextLabel("Force Parameters", font_size=14, bold=True)
+            )
             content.add_widget(
                 TextLabel(
                     "Activate a force with its ON/OFF button, then press Edit to "
@@ -203,7 +214,10 @@ class ForceManagerSection(BaseSection):
             if param_type == "bool":
                 row = hbox(spacing=4, height=dp(30))
                 cb = CheckBox(
-                    active=bool(default), size_hint_x=None, width=dp(30), color=(0, 0, 0, 1)
+                    active=bool(default),
+                    size_hint_x=None,
+                    width=dp(30),
+                    color=(0, 0, 0, 1),
                 )
                 row.add_widget(cb)
                 row.add_widget(TextLabel(label, font_size=12))
@@ -219,10 +233,11 @@ class ForceManagerSection(BaseSection):
                     inp = InputField(text=text)
                     self.force_vector_fields[param_name] = inp
                 else:
-                    if param_type == "int":
-                        default_text = str(default)
-                    else:
-                        default_text = format_number(default)
+                    default_text = (
+                        str(default)
+                        if param_type == "int"
+                        else format_number(default)
+                    )
                     inp = InputField(
                         text=self._cached_field_values.get(param_name, default_text)
                     )
@@ -232,7 +247,9 @@ class ForceManagerSection(BaseSection):
             grid.add_widget(cell)
         content.add_widget(grid)
 
-        self.error_label = TextLabel("", font_size=11, color=ERROR_COLOR, min_height=0)
+        self.error_label = TextLabel(
+            "", font_size=11, color=ERROR_COLOR, min_height=0
+        )
         content.add_widget(self.error_label)
 
         buttons = hbox(spacing=6, height=dp(30))
@@ -256,14 +273,12 @@ class ForceManagerSection(BaseSection):
             self._build_force_list()
 
     def _on_checkbox_click(self, force_class: type):
-        """Toggle a force on/off."""
         force_name = force_class.get_name()
         is_active = force_name in self._active_forces
         if self.on_force_toggle:
             self.on_force_toggle(force_class, not is_active)
 
     def _on_force_label_click(self, force_instance: object):
-        """Enter edit mode for a force."""
         self.set_force_for_editing(force_instance)
 
     def _on_save_clicked(self, *_):
@@ -272,7 +287,6 @@ class ForceManagerSection(BaseSection):
             if self.on_force_params_update:
                 self.on_force_params_update(self.edited_force_instance, params)
             self._cached_field_values.clear()
-            # Reload editor with the (possibly normalised) values from the force
             self._build_parameter_editor()
             if self.error_label is not None and self.validation_errors:
                 self.error_label.text = "\n".join(self.validation_errors)
@@ -283,9 +297,19 @@ class ForceManagerSection(BaseSection):
         self._build_parameter_editor()
 
     # ------------------------------------------------------------------ public API
+    def set_dimensions(self, dimensions: int):
+        if dimensions not in (2, 3):
+            raise ValueError(f"Unsupported dimensions: {dimensions}")
+        self.dimensions = int(dimensions)
+        self._cached_field_values.clear()
+        self.edited_force_instance = None
+        self._build_parameter_editor()
+
     def _get_current_page_forces(self) -> list[type]:
         start_idx = self.current_page * self.items_per_page
-        end_idx = min(start_idx + self.items_per_page, len(self._available_force_types))
+        end_idx = min(
+            start_idx + self.items_per_page, len(self._available_force_types)
+        )
         return self._available_force_types[start_idx:end_idx]
 
     def set_available_force_types(self, force_types: list[type]):
@@ -298,7 +322,6 @@ class ForceManagerSection(BaseSection):
         self._build_force_list()
 
     def update_active_forces(self, active_forces: list[object]):
-        """Sync UI with the forces currently active in the engine."""
         new_active = {type(f).get_name(): f for f in active_forces}
         changed = {k: id(v) for k, v in new_active.items()} != {
             k: id(v) for k, v in self._active_forces.items()
@@ -308,7 +331,6 @@ class ForceManagerSection(BaseSection):
         if self.edited_force_instance:
             edited_name = type(self.edited_force_instance).get_name()
             if new_active.get(edited_name) is not self.edited_force_instance:
-                # Force was removed (or replaced) -> close editor
                 self._cached_field_values.clear()
                 self.edited_force_instance = None
                 self._build_parameter_editor()
@@ -322,7 +344,6 @@ class ForceManagerSection(BaseSection):
         self._build_parameter_editor()
 
     def get_force_parameters(self) -> dict[str, Any]:
-        """Parse parameter values from the input widgets."""
         data: dict[str, Any] = {}
         errors: list[str] = []
 
@@ -350,7 +371,9 @@ class ForceManagerSection(BaseSection):
                         errors.append(f"{meta.get('label', name)}: clamped to max")
                 data[name] = value
             except (ValueError, TypeError):
-                errors.append(f"{meta.get('label', name)}: invalid value, kept previous")
+                errors.append(
+                    f"{meta.get('label', name)}: invalid value, kept previous"
+                )
                 data[name] = meta.get("default")
 
         for name, field in self.force_vector_fields.items():
@@ -360,9 +383,13 @@ class ForceManagerSection(BaseSection):
                 values = parse_vector_from_text(field.text)
                 if default is not None and len(values) != len(list(default)):
                     raise ValueError
+                if not all(np.isfinite(values)):
+                    raise ValueError
                 data[name] = values
             except ValueError:
-                errors.append(f"{meta.get('label', name)}: invalid vector, kept previous")
+                errors.append(
+                    f"{meta.get('label', name)}: invalid vector, kept previous"
+                )
                 data[name] = default
 
         for name, cb in self.force_bool_fields.items():
@@ -372,7 +399,6 @@ class ForceManagerSection(BaseSection):
         return data
 
     def on_draw(self):
-        """Kept for API compatibility (Kivy widgets draw themselves)."""
         pass
 
 

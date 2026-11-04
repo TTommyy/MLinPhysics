@@ -5,30 +5,28 @@ import numpy as np
 
 from .entity import Entity
 from .force import Force
+from .validation import validate_bounds
 
 
 class PhysicsEngine(ABC):
-    """Abstract base class for physics engine implementations.
-
-    Uses Strategy pattern to allow swapping between different physics
-    implementations (numpy-based custom, etc.) while maintaining
-    the same interface.
-    """
+    """Abstract base class for physics engine implementations."""
 
     def __init__(
         self,
-        bounds: tuple[float, float],
+        bounds: tuple[float, ...],
         friction_enabled: bool = True,
         bhv: bool = True,
     ):
-        """
-        Args:
-            gravity: Gravity acceleration as np.ndarray([x, y])
-            bounds: (width, height) of simulation space
-        """
-        self.bounds = bounds
+        validated_bounds = validate_bounds(bounds)
+        self.bounds: tuple[float, ...] = validated_bounds
+        self._dimensions: int = len(validated_bounds)
         self.friction_enabled = friction_enabled
-        self.forces: list[Force] = []  # List of Force instances
+        self.forces: list[Force] = []
+
+    @property
+    def dimensions(self) -> int:
+        """Read-only spatial dimensionality of the simulation (2 or 3)."""
+        return self._dimensions
 
     @abstractmethod
     def add_entity(self, entity: Entity) -> None:
@@ -51,19 +49,11 @@ class PhysicsEngine(ABC):
         pass
 
     def add_force(self, force) -> None:
-        """Add a force to the simulation.
-
-        Args:
-            force: Force instance to add
-        """
+        """Add a force to the simulation."""
         self.forces.append(force)
 
     def remove_force(self, force) -> None:
-        """Remove a force from the simulation.
-
-        Args:
-            force: Force instance to remove
-        """
+        """Remove a force from the simulation."""
         if force in self.forces:
             self.forces.remove(force)
 
@@ -87,87 +77,35 @@ class PhysicsEngine(ABC):
 
     @abstractmethod
     def get_supported_entity_types(self) -> list[type]:
-        """Get list of entity classes supported by this engine.
-
-        Returns:
-            List of entity classes (e.g., [Ball, Obstacle])
-        """
+        """Get list of entity classes supported by this engine."""
         pass
 
     @abstractmethod
     def get_render_data(self) -> list[dict]:
-        """Get rendering data for all entities.
-
-        Returns:
-            List of dicts with:
-                - id: entity ID
-                - type: EntityType enum or string
-                - position: (x, y) tuple
-                - render_type: 'circle', 'rectangle', etc.
-                - type-specific: radius, width, height, color, etc.
-        """
+        """Get rendering data for all entities."""
         pass
 
     @abstractmethod
     def get_inventory_data(self) -> list[dict]:
-        """Get detailed physics data for UI display.
-
-        Returns:
-            List of dicts with full physics info:
-                - id, type, mass, position, velocity, speed
-                - acceleration, forces, etc.
-        """
+        """Get detailed physics data for UI display."""
         pass
 
     @abstractmethod
     def get_entity_for_editing(self, entity_id: str) -> Entity | None:
-        """Create temporary entity object for editing.
-
-        Returns entity object populated from array data.
-        User can modify it, then call update_entity_from_object().
-
-        Args:
-            entity_id: ID of entity to edit
-
-        Returns:
-            Temporary entity object or None if not found
-        """
+        """Create temporary entity object for editing."""
         pass
 
     @abstractmethod
     def update_entity_from_object(self, entity: Entity) -> bool:
-        """Update array data from modified entity object.
-
-        Args:
-            entity: Modified entity object
-
-        Returns:
-            True if successful, False otherwise
-        """
+        """Update array data from modified entity object."""
         pass
 
     @abstractmethod
     def get_energies(self) -> dict[str, float]:
-        """Calculate total kinetic and potential energy in the system.
-
-        Returns:
-            Dictionary with keys:
-                - 'kinetic': Total kinetic energy (Joules)
-                - 'potential': Total potential energy (Joules)
-                - 'total': Total energy (Joules)
-        """
+        """Calculate total kinetic and potential energy in the system."""
         pass
 
     @abstractmethod
     def get_forces_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
-        """Compute vector field and overlays for active forces at sample points.
-
-        Args:
-            sample_points: Nx2 array of world-space points to sample
-
-        Returns:
-            dict with optional keys:
-            - 'vector_field': Nx2 np.ndarray of vectors (sum across forces)
-            - 'overlays': list of overlay dicts for renderer
-        """
+        """Compute vector field and overlays for active forces at sample points."""
         pass

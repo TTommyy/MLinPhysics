@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-MAIN_PATH = Path(__file__).resolve().parent.parent / "app" / "main.py"
+MAIN_PATH = Path(__file__).resolve().parent.parent / "main.py"
 
 def test_main_runs_without_error() -> None:
     try:
@@ -20,5 +20,5 @@ def test_main_runs_without_error() -> None:
         return 
 
     pytest.fail(
-        f"main.py exited with rc={result.returncode}"
+        f"main.py exited with {result}"
     )

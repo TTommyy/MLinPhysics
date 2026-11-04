@@ -1,3 +1,7 @@
+import math
+
+import numpy as np
+from kivy.base import EventLoop
 from kivy.graphics import Color, InstructionGroup, Line, Rectangle
 
 from physics_sim.core import LayoutRegion, Renderer
@@ -8,9 +12,9 @@ from ._pause_manager_mixin import PauseManagerMixin
 from ._shape_renderer_mixin import ShapeRendererMixin
 from ._text_cache import TextTextureCache
 
-VIEWPORT_BG_COLOR = (229 / 255, 228 / 255, 226 / 255, 1)  # platinum
-SIM_AREA_BG_COLOR = (250 / 255, 250 / 255, 250 / 255, 1)
-SIM_AREA_BORDER_COLOR = (120 / 255, 120 / 255, 120 / 255, 1)
+VIEWPORT_BG_COLOR = (0.95, 0.95, 0.96, 1.0)
+SIM_AREA_BG_COLOR = (1.0, 1.0, 1.0, 1.0)
+SIM_AREA_BORDER_COLOR = (0.55, 0.55, 0.58, 1.0)
 
 
 class KivyRenderer(
@@ -20,36 +24,46 @@ class KivyRenderer(
     PauseManagerMixin,
     Renderer,
 ):
-    """Renderer drawing the simulation with Kivy canvas instructions.
+    """Canvas-based renderer for Kivy supporting both 2D and 3D simulations."""
 
-    Handles:
-    - Coordinate system transformation (physics space -> widget space)
-    - Entity rendering (circles, rectangles)
-    - Grid rendering with coordinate labels
-    - Force vector field and overlays
-
-    The renderer owns an ``InstructionGroup`` (``self.instructions``) which is
-    attached to a widget canvas (see ``ViewportSection``). Draw order is:
-    background -> grid -> forces -> entities.
-    """
-
-    def __init__(self, region: LayoutRegion, sim_width: float, sim_height: float):
-        """
-        Args:
-            region: Viewport region (in widget/window coordinates)
-            sim_width: Simulation width in physics units
-            sim_height: Simulation height in physics units
-        """
+    def __init__(
+        self,
+        region: LayoutRegion,
+        sim_width: float,
+        sim_height: float,
+        sim_depth: float | None = None,
+        dimensions: int = 2,
+    ):
+        EventLoop.ensure_window()
         Renderer.__init__(
-            self, max(region.width, 1), max(region.height, 1), sim_width, sim_height
+            self,
+            max(region.width, 1),
+            max(region.height, 1),
+            sim_width,
+            sim_height,
+            sim_depth=sim_depth,
+            dimensions=dimensions,
         )
         self.region = LayoutRegion(region.x, region.y, region.width, region.height)
-        self.sim_width = sim_width
-        self.sim_height = sim_height
+        self.sim_width = float(sim_width)
+        self.sim_height = float(sim_height)
+        self.sim_depth = float(sim_depth if sim_depth is not None else sim_height)
         self._paused = False
         self._offset_x = 0.0
         self._offset_y = 0.0
         self._text_cache = TextTextureCache()
+
+        # 3D camera state (world +Z is up)
+        self.camera_azimuth: float = math.radians(-62.0)
+        self.camera_elevation: float = math.radians(24.0)
+        self.camera_zoom: float = 1.0
+        self._cam_u = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        self._cam_v = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        self._cam_w = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        self._cam_dir = np.array([0.0, -1.0, 0.0], dtype=np.float64)
+        self._cam_dist: float = 30.0
+        self._scale_3d: float = 10.0
+        self._projected_box_bounds: tuple[float, float, float, float] = (0, 0, 0, 0)
 
         self.instructions = InstructionGroup()
         self.background_group = InstructionGroup()
@@ -70,20 +84,199 @@ class KivyRenderer(
         self._sim_rect = Rectangle()
         self._sim_border_color = Color(*SIM_AREA_BORDER_COLOR)
         self._sim_border = Line(rectangle=(0, 0, 0, 0), width=1.2)
-        for instr in (
-            self._bg_color,
-            self._bg_rect,
-            self._sim_color,
-            self._sim_rect,
-            self._sim_border_color,
-            self._sim_border,
-        ):
-            self.background_group.add(instr)
 
         self._init_shape_renderer()
         self._init_grid_renderer()
         self._init_forces_renderer()
+        self._rebuild_background_instructions()
         self.set_region(region.x, region.y, region.width, region.height)
+
+    def _rebuild_background_instructions(self) -> None:
+        self.background_group.clear()
+        self.background_group.add(self._bg_color)
+        self.background_group.add(self._bg_rect)
+        if self.dimensions == 2:
+            self.background_group.add(self._sim_color)
+            self.background_group.add(self._sim_rect)
+            self.background_group.add(self._sim_border_color)
+            self.background_group.add(self._sim_border)
+
+    # ------------------------------------------------------------------ 3D camera & projection
+    def _update_camera_basis(self) -> None:
+        az = self.camera_azimuth
+        el = self.camera_elevation
+        cos_el = math.cos(el)
+        sin_el = math.sin(el)
+        cos_az = math.cos(az)
+        sin_az = math.sin(az)
+
+        # Direction from world center toward camera
+        d_cam = np.array(
+            [cos_el * cos_az, cos_el * sin_az, sin_el], dtype=np.float64
+        )
+        # View vector (from camera toward target; larger z_cam = further away)
+        w = -d_cam
+        # Screen right
+        u = np.array([-sin_az, cos_az, 0.0], dtype=np.float64)
+        # Screen up (world +Z projects upward)
+        v = np.array(
+            [-sin_el * cos_az, -sin_el * sin_az, cos_el], dtype=np.float64
+        )
+
+        self._cam_dir = d_cam
+        self._cam_w = w
+        self._cam_u = u
+        self._cam_v = v
+
+        diag = math.sqrt(
+            self.sim_width**2 + self.sim_height**2 + self.sim_depth**2
+        )
+        self._cam_dist = max(1.5 * diag, 1.0)
+
+        if self.region.width <= 0 or self.region.height <= 0:
+            self._scale_3d = 1.0
+            self._projected_box_bounds = (0.0, 0.0, 0.0, 0.0)
+            return
+
+        corners = self._world_box_corners()
+        center = self._world_center()
+        max_x = 1e-6
+        max_y = 1e-6
+        for cx, cy, cz in corners:
+            dx = cx - center[0]
+            dy = cy - center[1]
+            dz = cz - center[2]
+            xc = dx * u[0] + dy * u[1] + dz * u[2]
+            yc = dx * v[0] + dy * v[1] + dz * v[2]
+            zc = dx * w[0] + dy * w[1] + dz * w[2]
+            fp = self._cam_dist / max(self._cam_dist + zc, 0.25 * self._cam_dist)
+            max_x = max(max_x, abs(xc * fp))
+            max_y = max(max_y, abs(yc * fp))
+
+        base_scale = min(
+            (0.43 * self.region.width) / max_x,
+            (0.43 * self.region.height) / max_y,
+        )
+        self._scale_3d = max(1e-3, base_scale * self.camera_zoom)
+
+        proj_xs = []
+        proj_ys = []
+        for cx, cy, cz in corners:
+            sx, sy, _, _ = self.project_3d(cx, cy, cz)
+            proj_xs.append(sx)
+            proj_ys.append(sy)
+        self._projected_box_bounds = (
+            min(proj_xs),
+            max(proj_xs),
+            min(proj_ys),
+            max(proj_ys),
+        )
+
+    def _world_center(self) -> tuple[float, float, float]:
+        return (
+            0.5 * self.sim_width,
+            0.5 * self.sim_height,
+            0.5 * self.sim_depth,
+        )
+
+    def _world_box_corners(self) -> list[tuple[float, float, float]]:
+        w, h, d = self.sim_width, self.sim_height, self.sim_depth
+        return [
+            (0.0, 0.0, 0.0),
+            (w, 0.0, 0.0),
+            (w, h, 0.0),
+            (0.0, h, 0.0),
+            (0.0, 0.0, d),
+            (w, 0.0, d),
+            (w, h, d),
+            (0.0, h, d),
+        ]
+
+    def project_3d(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float, float]:
+        """Project a 3D physics coordinate to (screen_x, screen_y, cam_depth, persp_factor)."""
+        cx, cy, cz = self._world_center()
+        dx = x - cx
+        dy = y - cy
+        dz = z - cz
+        u = self._cam_u
+        v = self._cam_v
+        w = self._cam_w
+        xc = dx * u[0] + dy * u[1] + dz * u[2]
+        yc = dx * v[0] + dy * v[1] + dz * v[2]
+        zc = dx * w[0] + dy * w[1] + dz * w[2]
+        fp = self._cam_dist / max(self._cam_dist + zc, 0.25 * self._cam_dist)
+        sx = self.region.center_x + xc * fp * self._scale_3d
+        sy = self.region.center_y + yc * fp * self._scale_3d
+        return sx, sy, zc, fp
+
+    def screen_to_physics_3d(
+        self, sx: float, sy: float, clamp_to_bounds: bool = True
+    ) -> np.ndarray | None:
+        """Unproject a 2D screen point onto the mid-depth plane in 3D world space.
+
+        Returns ``None`` if ``clamp_to_bounds`` is True and the screen point lies
+        outside the projected 3D simulation box.
+        """
+        if clamp_to_bounds:
+            min_sx, max_sx, min_sy, max_sy = self._projected_box_bounds
+            if not (min_sx <= sx <= max_sx and min_sy <= sy <= max_sy):
+                return None
+
+        s = max(self._scale_3d, 1e-9)
+        xc = (sx - self.region.center_x) / s
+        yc = (sy - self.region.center_y) / s
+        center = np.array(self._world_center(), dtype=np.float64)
+        pos = center + xc * self._cam_u + yc * self._cam_v
+        if clamp_to_bounds:
+            margin = 1e-3
+            pos[0] = float(np.clip(pos[0], margin, max(margin, self.sim_width - margin)))
+            pos[1] = float(np.clip(pos[1], margin, max(margin, self.sim_height - margin)))
+            pos[2] = float(np.clip(pos[2], margin, max(margin, self.sim_depth - margin)))
+        return pos
+
+    def orbit_camera(self, d_azimuth: float, d_elevation: float) -> None:
+        """Rotate the 3D orbit camera by radian deltas."""
+        self.camera_azimuth += float(d_azimuth)
+        max_el = math.radians(82.0)
+        self.camera_elevation = max(
+            -max_el, min(max_el, self.camera_elevation + float(d_elevation))
+        )
+        self._update_camera_basis()
+        self.invalidate_grid()
+        self.invalidate_forces()
+
+    def zoom_camera(self, factor: float) -> None:
+        """Zoom the 3D camera by a multiplicative factor."""
+        self.camera_zoom = max(0.35, min(3.5, self.camera_zoom * float(factor)))
+        self._update_camera_basis()
+        self.invalidate_grid()
+        self.invalidate_forces()
+
+    def set_dimensions(
+        self,
+        dimensions: int,
+        sim_width: float | None = None,
+        sim_height: float | None = None,
+        sim_depth: float | None = None,
+    ) -> None:
+        """Switch renderer between 2D and 3D modes."""
+        if dimensions not in (2, 3):
+            raise ValueError(f"Unsupported renderer dimensions: {dimensions}")
+        self.dimensions = int(dimensions)
+        if sim_width is not None:
+            self.sim_width = float(sim_width)
+        if sim_height is not None:
+            self.sim_height = float(sim_height)
+        if sim_depth is not None:
+            self.sim_depth = float(sim_depth)
+
+        self.clear()
+        self._rebuild_background_instructions()
+        self.set_region(
+            self.region.x, self.region.y, self.region.width, self.region.height
+        )
 
     # ------------------------------------------------------------------ geometry
     def set_region(self, x: float, y: float, width: float, height: float) -> None:
@@ -93,25 +286,32 @@ class KivyRenderer(
         self.screen_height = self.region.height
         if self.region.width > 0 and self.region.height > 0:
             self.scale = min(
-                self.region.width / self.sim_width, self.region.height / self.sim_height
+                self.region.width / self.sim_width,
+                self.region.height / self.sim_height,
             )
         else:
             self.scale = 1.0
-        # Center the simulation area inside the viewport
-        self._offset_x = max(0.0, (self.region.width - self.sim_width * self.scale) / 2)
-        self._offset_y = max(0.0, (self.region.height - self.sim_height * self.scale) / 2)
+
+        self._offset_x = max(
+            0.0, (self.region.width - self.sim_width * self.scale) / 2
+        )
+        self._offset_y = max(
+            0.0, (self.region.height - self.sim_height * self.scale) / 2
+        )
 
         self._bg_rect.pos = (self.region.x, self.region.y)
         self._bg_rect.size = (self.region.width, self.region.height)
-        sx, sy = self.physics_to_screen_x(0), self.physics_to_screen_y(0)
-        sw, sh = self.sim_width * self.scale, self.sim_height * self.scale
-        self._sim_rect.pos = (sx, sy)
-        self._sim_rect.size = (sw, sh)
-        self._sim_border.rectangle = (sx, sy, sw, sh)
+        if self.dimensions == 2:
+            sx, sy = self.physics_to_screen_x(0), self.physics_to_screen_y(0)
+            sw, sh = self.sim_width * self.scale, self.sim_height * self.scale
+            self._sim_rect.pos = (sx, sy)
+            self._sim_rect.size = (sw, sh)
+            self._sim_border.rectangle = (sx, sy, sw, sh)
+        else:
+            self._update_camera_basis()
 
         self.invalidate_grid()
         self.invalidate_forces()
-        # Entities are re-positioned on the next render_entities call.
 
     def physics_to_screen_x(self, x: float) -> float:
         """Convert physics X coordinate to screen coordinate."""
@@ -156,6 +356,7 @@ class KivyRenderer(
         self._entity_pool_kinds = []
         self._grid_cache_key = None
         self._forces_cache_key = None
+        self._grid_sample_points = None
 
     def render_ui(self, ui_elements: list) -> None:
         """UI elements are regular Kivy widgets and render themselves."""

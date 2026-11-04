@@ -1,3 +1,4 @@
+import uuid
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -8,15 +9,14 @@ class Entity(ABC):
     """Base class for all simulation entities."""
 
     def __init__(self, entity_id: str | None = None):
-        self.id = (entity_id or id(self).__str__())[:8]
+        if entity_id is not None:
+            self.id = str(entity_id)
+        else:
+            self.id = uuid.uuid4().hex[:8]
 
     @classmethod
-    def get_default_parameters(cls) -> dict[str, dict[str, Any]]:
-        """Get default settable parameters for entity creation.
-
-        Returns metadata for editable parameters (excludes position which is set by click).
-        Subclasses should override this to provide their specific parameters.
-        """
+    def get_default_parameters(cls, dimensions: int = 2) -> dict[str, dict[str, Any]]:
+        """Get default settable parameters for entity creation."""
         return {}
 
 
@@ -41,10 +41,7 @@ class PhysicalEntity(Entity):
 
     @property
     def drag_coefficient(self) -> float:
-        """Coefficient of drag for air resistance calculations.
-
-        Subclasses should override this property to provide entity-specific drag coefficients.
-        """
+        """Coefficient of drag for air resistance calculations."""
         pass
 
     @property
@@ -54,39 +51,22 @@ class PhysicalEntity(Entity):
 
     @property
     def friction_coefficient(self) -> float:
-        """Coefficient of friction for collision dampening.
-
-        Subclasses should override this property to provide entity-specific friction.
-        Default is 0.0 (no friction).
-        """
+        """Coefficient of friction for collision dampening."""
         return 0.0
 
     @property
     def thrust_enabled(self) -> bool:
-        """Whether thrust/propulsion is currently enabled.
-
-        Subclasses with thrust capability should override this property.
-        Default is False (no thrust).
-        """
+        """Whether thrust/propulsion is currently enabled."""
         return False
 
     @property
     def thrust_vector(self) -> np.ndarray:
-        """Current thrust force vector.
-
-        Subclasses with thrust capability should override this property to return
-        the current thrust direction and magnitude.
-        Default is zero vector (no thrust).
-        """
-        return np.array([0.0, 0.0])
+        """Current thrust force vector."""
+        dim = len(self.position) if hasattr(self.position, "__len__") else 2
+        return np.zeros(dim, dtype=np.float64)
 
     def track_force(self, force_name: str, force_vector: np.ndarray):
-        """Record a force application for data collection.
-
-        Args:
-            force_name: Name of the force (e.g., "Gravity", "Drag")
-            force_vector: Force vector that was applied as np.ndarray
-        """
+        """Record a force application for data collection."""
         self._applied_forces.append((force_name, force_vector))
 
     def clear_force_tracking(self):
@@ -95,30 +75,10 @@ class PhysicalEntity(Entity):
 
     @abstractmethod
     def get_settable_parameters(self) -> dict[str, dict[str, Any]]:
-        """Get metadata for all editable parameters.
-
-        Returns:
-            Dictionary mapping parameter names to their metadata:
-            {
-                "param_name": {
-                    "type": "float" | "int" | "color" | "bool",
-                    "default": default_value,
-                    "min": min_value (optional),
-                    "max": max_value (optional),
-                    "label": "Display Label"
-                }
-            }
-        """
+        """Get metadata for all editable parameters."""
         pass
 
     @abstractmethod
     def update_physics_data(self, config: dict[str, Any]) -> bool:
-        """Update entity parameters from config dict.
-
-        Args:
-            config: Dictionary of parameter values to update
-
-        Returns:
-            True if update successful, False otherwise
-        """
+        """Update entity parameters from config dict."""
         pass

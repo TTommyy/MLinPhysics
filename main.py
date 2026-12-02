@@ -3,13 +3,16 @@
 ###
 
 import logging
+from physics_sim.ui.utils import get_display_size
+
+get_display_size() # Fix macOS
 
 from physics_sim import (
     NumpyPhysicsEngine,
     SimulationConfig,
     Simulator,
 )
-from physics_sim.ui.utils import get_display_size
+
 
 # Configure logging
 logging.basicConfig(

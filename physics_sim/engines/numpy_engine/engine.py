@@ -15,6 +15,7 @@ from .entity_api_mixin import EntityApiMixin
 from .force_mixin import ForceMixin
 from .integration_mixin import IntegrationMixin
 from .pbd_mixin import PBDMixIn
+from .scene_io_mixin import SceneIOMixin
 from .storage_mixin import StorageMixin
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ class NumpyPhysicsEngine(
     EntityApiMixin,
     DataExportMixin,
     EnergyMixin,
+    SceneIOMixin,
     PhysicsEngine,
 ):
     def __init__(

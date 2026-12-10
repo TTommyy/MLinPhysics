@@ -1,4 +1,5 @@
 from kivy.metrics import dp
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.label import Label
 from kivy.utils import escape_markup
 
@@ -16,6 +17,7 @@ from physics_sim.ui.widgets import (
 
 PANEL_BG = (22, 160, 133)  # green sea
 CARD_BG = (250, 250, 250)
+SELECTED_CARD_BG = (255, 246, 191)
 HEADER_COLOR = (41, 128, 185)
 LABEL_COLOR = (0, 120, 120)
 FORCE_COLOR = (192, 57, 43)
@@ -29,6 +31,12 @@ def _rot_val(value) -> str:
     if isinstance(value, (list, tuple)):
         return _vec(value)
     return format_number(value)
+
+
+class SelectableCard(ButtonBehavior, Panel):
+    """An inventory card that can be clicked to select its entity."""
+
+    entity_id: str = ""
 
 
 class InventoryPanelSection(BaseSection):
@@ -49,6 +57,9 @@ class InventoryPanelSection(BaseSection):
         self._cached_inventory_data: list[dict] = []
         self._cached_page_entities: list[dict] = []
         self.card_widgets: list[Panel] = []
+
+        self._selection = None
+        self._on_selection_change = None
 
         self._build()
         self._refresh_page()
@@ -83,6 +94,21 @@ class InventoryPanelSection(BaseSection):
         row.add_widget(self.page_label)
         row.add_widget(self.next_button)
         self.add_widget(row)
+
+    # ------------------------------------------------------------------ selection
+    def set_selection_mode(self, selection, on_change=None) -> None:
+        """Make cards selectable, or return to normal with ``selection=None``."""
+        self._selection = selection
+        self._on_selection_change = on_change
+        self.current_page = 0
+        self._recompute_pages()
+        self._refresh_page()
+
+    def _on_card_release(self, card: SelectableCard) -> None:
+        self._selection.toggle_entity(card.entity_id)
+        self._refresh_page()
+        if self._on_selection_change:
+            self._on_selection_change()
 
     # ------------------------------------------------------------------ paging
     def _on_prev_page(self, *_):
@@ -122,7 +148,12 @@ class InventoryPanelSection(BaseSection):
     # ------------------------------------------------------------------ cards
     def _refresh_page(self):
         count = len(self._cached_inventory_data)
-        self.summary_label.text = f"Entities: {count}"
+        if self._selection is None:
+            self.summary_label.text = f"Entities: {count}"
+        else:
+            self.summary_label.text = (
+                f"All entities: {count} · selected: {self._selection.entity_count}"
+            )
         self.page_label.text = f"Page {self.current_page + 1}/{self.total_pages}"
         self.prev_button.disabled = self.current_page <= 0
         self.next_button.disabled = self.current_page >= self.total_pages - 1
@@ -158,8 +189,11 @@ class InventoryPanelSection(BaseSection):
         return lbl
 
     def _create_entity_card(self, index: int, data: dict) -> Panel:
-        card = Panel(
-            background_color=CARD_BG,
+        selecting = self._selection is not None
+        entity_id = str(data.get("id", ""))
+        picked = selecting and entity_id in self._selection.entity_ids
+        card = (SelectableCard if selecting else Panel)(
+            background_color=SELECTED_CARD_BG if picked else CARD_BG,
             border_color=(180, 180, 180),
             orientation="vertical",
             size_hint_y=None,
@@ -167,10 +201,14 @@ class InventoryPanelSection(BaseSection):
             spacing=dp(2),
         )
         card.bind(minimum_height=card.setter("height"))
+        if selecting:
+            card.entity_id = entity_id
+            card.bind(on_release=self._on_card_release)
+        mark = ("[x]  " if picked else "[  ]  ") if selecting else ""
 
         card.add_widget(
             TextLabel(
-                f"#{index}  {data.get('type', 'ENTITY')}",
+                f"{mark}#{index}  {data.get('type', 'ENTITY')}",
                 font_size=13,
                 bold=True,
                 color=HEADER_COLOR,
@@ -181,6 +219,11 @@ class InventoryPanelSection(BaseSection):
             card.add_widget(self._field("Mass", f"{format_number(data['mass'])} kg"))
         if "radius" in data:
             card.add_widget(self._field("Radius", f"{format_number(data['radius'])} m"))
+        if "width" in data:
+            size = f"{format_number(data['width'])} x {format_number(data['height'])}"
+            if "depth" in data:
+                size += f" x {format_number(data['depth'])}"
+            card.add_widget(self._field("Size", f"{size} m"))
         if "restitution" in data:
             card.add_widget(
                 self._field("Restitution", format_number(data["restitution"]))

@@ -4,6 +4,7 @@ import os
 import tempfile
 import zipfile
 import zlib
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +59,8 @@ def _scene_to_arrays(scene: SceneData) -> dict[str, np.ndarray]:
         "meta/sim_time": np.array(scene.sim_time, dtype=np.float64),
         "meta/friction_enabled": np.array(bool(scene.friction_enabled)),
         "meta/bvh_enabled": np.array(bool(scene.bvh_enabled)),
+        "meta/saved_at": np.array(scene.saved_at, dtype=np.str_),
+        "meta/author": np.array(scene.author, dtype=np.str_),
         "entities/order": np.array(scene.order, dtype=np.str_),
         "forces/count": np.array(len(scene.forces)),
     }
@@ -122,6 +125,20 @@ def _check_header(data) -> tuple[str, int]:
     if dimensions not in (2, 3):
         raise ValueError(f"invalid dimensions {dimensions}")
     return kind, dimensions
+
+
+def _read_text(data, key: str) -> str:
+    value = data[key]
+    if value.dtype.kind != "U" or value.ndim != 0:
+        raise ValueError(f"{key} must be text")
+    return str(value)
+
+
+def _read_saved_at(data) -> str:
+    saved_at = _read_text(data, "meta/saved_at")
+    if datetime.fromisoformat(saved_at).utcoffset() is None:
+        raise ValueError("saved_at has no UTC offset")
+    return saved_at
 
 
 def _check_column(group: str, name: str, values: np.ndarray, n: int, d: int) -> None:
@@ -234,6 +251,8 @@ def read_scene(path: str | Path) -> SceneData:
                 sim_time=sim_time,
                 friction_enabled=bool(data["meta/friction_enabled"]),
                 bvh_enabled=bool(data["meta/bvh_enabled"]),
+                saved_at=_read_saved_at(data),
+                author=_read_text(data, "meta/author"),
                 order=_read_order(data, groups),
                 groups=groups,
                 forces=_read_forces(data),

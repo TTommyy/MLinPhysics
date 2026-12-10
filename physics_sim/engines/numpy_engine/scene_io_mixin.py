@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 
 import numpy as np
 
@@ -29,6 +30,7 @@ class SceneIOMixin:
         forces: Iterable[Force] | None = None,
         kind: str = "full",
         sim_time: float = 0.0,
+        author: str = "",
     ) -> SceneData:
         """Snapshot entities and forces. ``None`` means all of them."""
         indices = self._scene_indices(entity_ids)
@@ -39,6 +41,8 @@ class SceneIOMixin:
             sim_time=float(sim_time),
             friction_enabled=bool(self.friction_enabled),
             bvh_enabled=bool(self._bvh_enabled),
+            saved_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+            author=author.strip(),
             order=[self._entity_ids[i] for i in indices],
             groups=self._scene_groups(indices),
             forces=[force_to_record(f) for f in self._scene_forces(forces)],

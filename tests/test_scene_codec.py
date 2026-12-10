@@ -33,6 +33,8 @@ def _assert_scenes_equal(a: SceneData, b: SceneData) -> None:
     assert a.sim_time == b.sim_time
     assert a.friction_enabled == b.friction_enabled
     assert a.bvh_enabled == b.bvh_enabled
+    assert a.saved_at == b.saved_at
+    assert a.author == b.author
     assert a.order == b.order
     assert set(a.groups) == set(b.groups)
     for group, columns in a.groups.items():
@@ -95,6 +97,8 @@ def _empty_scene(dims=2, kind="full") -> SceneData:
         sim_time=0.0,
         friction_enabled=True,
         bvh_enabled=True,
+        saved_at="2026-04-11T12:28:00+02:00",
+        author="",
         order=[],
         groups={},
         forces=[],
@@ -124,6 +128,30 @@ def test_bool_and_vector_params_keep_types(tmp_path):
     params = read_scene(path).forces[0].params
     assert params["linear"] is False
     assert isinstance(params["fluid_density"], float)
+
+
+def test_metadata_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    loaded = read_scene(path)
+    assert loaded.saved_at == "2026-04-11T12:28:00+02:00"
+    assert loaded.author == "John Doe"
+
+
+def test_empty_author_is_valid(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    scene.author = ""
+    write_scene(path, scene)
+    assert read_scene(path).author == ""
+
+
+def test_non_ascii_author_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    scene.author = "Żółć"
+    write_scene(path, scene)
+    assert read_scene(path).author == "Żółć"
 
 
 def test_ensure_scene_extension():
@@ -168,6 +196,11 @@ def _drop(key):
 
 
 MUTATIONS = {
+    "missing_saved_at": _drop("meta/saved_at"),
+    "missing_author": _drop("meta/author"),
+    "bad_saved_at": _set("meta/saved_at", np.array("yesterday")),
+    "naive_saved_at": _set("meta/saved_at", np.array("2026-04-11T12:28:00")),
+    "numeric_author": _set("meta/author", np.array(5)),
     "newer_version": _set("meta/format_version", np.array(FORMAT_VERSION + 1)),
     "missing_kind": _drop("meta/kind"),
     "bad_kind": _set("meta/kind", np.array("other")),

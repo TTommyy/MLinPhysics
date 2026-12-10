@@ -1,5 +1,7 @@
 """Engine export and replace-mode import."""
 
+from datetime import datetime
+
 import numpy as np
 import pytest
 
@@ -308,6 +310,20 @@ def test_scene_inventory_includes_obstacles(dims):
     assert data[1].get("depth") == (1.5 if dims == 3 else None)
     assert data[2]["radius"] == 0.75
     assert len(engine.get_inventory_data()) == 1
+
+
+@pytest.mark.parametrize("dims", DIMS)
+def test_export_stamps_current_time(dims):
+    stamp = datetime.fromisoformat(_world(dims).export_scene().saved_at)
+    assert stamp.tzinfo is not None
+    assert abs((datetime.now().astimezone() - stamp).total_seconds()) < 5.0
+
+
+@pytest.mark.parametrize("dims", DIMS)
+def test_export_strips_author(dims):
+    assert _world(dims).export_scene(author="  Ann  ").author == "Ann"
+    assert _world(dims).export_scene(author="   ").author == ""
+    assert _world(dims).export_scene().author == ""
 
 
 def test_colors_are_sanitized_on_export():

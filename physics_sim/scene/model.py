@@ -53,6 +53,8 @@ class SceneData:
     sim_time: float
     friction_enabled: bool
     bvh_enabled: bool
+    saved_at: str
+    author: str
     order: list[str]
     groups: dict[str, dict[str, np.ndarray]]
     forces: list[ForceRecord]

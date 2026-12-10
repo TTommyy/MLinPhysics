@@ -4,7 +4,7 @@ import logging
 import os
 from pathlib import Path
 
-from physics_sim.paths import ensure_scenes_dir, scenes_dir
+from physics_sim.paths import default_author, ensure_scenes_dir, scenes_dir
 from physics_sim.scene.codec import read_scene, write_scene
 from physics_sim.scene.geometry import (
     MIN_HIT_PX,
@@ -44,7 +44,7 @@ class SceneController:
         self._was_paused = False
         self.records: list[SceneRecord] = []
         self._last_dir: str | None = None
-        self._last_author = ""
+        self._last_author: str | None = None
         self._last_error = ""
         self._bind_callbacks()
 
@@ -197,9 +197,8 @@ class SceneController:
             except OSError:
                 start_dir = str(Path.home())
                 problem = f"Can't create {scenes_dir()}."
-        self.dialog = SceneFileDialog(
-            mode, start_dir, on_confirm, author=self._last_author
-        )
+        author = default_author() if self._last_author is None else self._last_author
+        self.dialog = SceneFileDialog(mode, start_dir, on_confirm, author=author)
         self.dialog.open()
         if problem:
             self.dialog.set_error(problem)

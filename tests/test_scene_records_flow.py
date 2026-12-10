@@ -87,6 +87,29 @@ def check_blank_author_saved_empty():
     assert sim.scene.records[0].author_line().startswith("[Saved] ")
 
 
+def check_author_field_starts_with_default():
+    sim = _sim()
+    sim.scene.request_save_full()
+    assert sim.scene.dialog.author_input.text == "author@mlinphysics.com"
+
+
+def check_author_field_starts_with_env_value():
+    os.environ["MLINPHYSICS_AUTHOR"] = "Env Person"
+    try:
+        sim = _sim()
+        path = _save_full(sim)
+        assert read_scene(path).author == "Env Person"
+    finally:
+        del os.environ["MLINPHYSICS_AUTHOR"]
+
+
+def check_clearing_author_field_stays_cleared_this_session():
+    sim = _sim()
+    _save_full(sim, author="")
+    sim.scene.request_save_full()
+    assert sim.scene.dialog.author_input.text == ""
+
+
 def check_author_remembered_for_session():
     sim = _sim()
     _save_full(sim, author="John Doe")
@@ -104,7 +127,7 @@ def check_author_not_remembered_after_failed_save():
     dialog.confirm()
     dialog.dismiss()
     sim.scene.request_save_full()
-    assert sim.scene.dialog.author_input.text == ""
+    assert sim.scene.dialog.author_input.text == "author@mlinphysics.com"
 
 
 def check_save_adds_record():
@@ -114,7 +137,7 @@ def check_save_adds_record():
     record = sim.scene.records[0]
     assert record.action == "saved"
     assert record.tag_line().startswith("[SAVED] mine ")
-    assert record.contents_line() == "[+] [SCENE] 1 entity, 1 force"
+    assert record.contents_line() == "[+] [FULL SCENE] 1 entity, 1 force"
     assert record.author == "John Doe"
 
 
@@ -125,7 +148,7 @@ def check_partial_save_adds_record():
     sim.scene.request_save_selection()
     _save(sim, name="picked")
     assert sim.scene.records[0].tag_line().startswith("[SAVED] picked ")
-    assert sim.scene.records[0].contents_line() == "[+] [SCENE] 1 entity, 0 forces"
+    assert sim.scene.records[0].contents_line() == "[+] [PARTIAL SCENE] 1 entity, 0 forces"
 
 
 def check_full_load_adds_record():
@@ -144,7 +167,7 @@ def check_partial_load_adds_record():
     record = sim.scene.records[0]
     assert record.tag_line().startswith("[LOADED] part ")
     assert record.author == "Ann"
-    assert record.contents_line() == "[+] [SCENE] 1 entity, 0 forces"
+    assert record.contents_line() == "[+] [PARTIAL SCENE] 1 entity, 0 forces"
 
 
 def check_partial_load_counts_come_from_file():
@@ -155,7 +178,7 @@ def check_partial_load_counts_come_from_file():
     write_scene(path, engine.export_scene(kind="partial"))
     _load(sim, path)
     assert len(sim.engine.get_render_data()) == 1
-    assert sim.scene.records[0].contents_line() == "[+] [SCENE] 1 entity, 0 forces"
+    assert sim.scene.records[0].contents_line() == "[+] [PARTIAL SCENE] 1 entity, 0 forces"
 
 
 def check_newest_first():

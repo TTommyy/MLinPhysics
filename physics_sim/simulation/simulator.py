@@ -59,6 +59,9 @@ class Simulator(App):
         force_types = get_supported_forces()
 
         Config.set("kivy", "exit_on_escape", "0")
+        # Right-drag orbits the camera. Without this, Kivy treats each right click as a
+        # simulated second touch and leaves a red dot on the window.
+        Config.set("input", "mouse", "mouse,disable_multitouch")
 
         self.layout = config.create_layout_manager()
 

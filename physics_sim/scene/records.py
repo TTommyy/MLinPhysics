@@ -5,7 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
-from .model import SCENE_EXTENSION, SceneData, format_counts
+from .model import KIND_FULL, SCENE_EXTENSION, SceneData, format_counts
 
 ACTION_SAVED = "saved"
 ACTION_LOADED = "loaded"
@@ -20,6 +20,7 @@ _GROUP_LABELS = (
 @dataclass(eq=False)
 class SceneRecord:
     action: str
+    kind: str
     name: str
     occurred_at: datetime
     saved_at: str
@@ -35,7 +36,8 @@ class SceneRecord:
     def contents_line(self) -> str:
         marker = "[-]" if self.expanded else "[+]"
         entities = sum(self.group_counts.values())
-        return f"{marker} [SCENE] {format_counts(entities, len(self.force_names))}"
+        label = "FULL SCENE" if self.kind == KIND_FULL else "PARTIAL SCENE"
+        return f"{marker} [{label}] {format_counts(entities, len(self.force_names))}"
 
     def detail_lines(self) -> list[str]:
         lines = []
@@ -61,6 +63,7 @@ def record_from_scene(
         name = name[: -len(SCENE_EXTENSION)]
     return SceneRecord(
         action=action,
+        kind=scene.kind,
         name=name,
         occurred_at=occurred_at or datetime.now().astimezone(),
         saved_at=scene.saved_at,

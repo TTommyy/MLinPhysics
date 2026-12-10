@@ -1,11 +1,16 @@
+import math
+
+from kivy.graphics import Color, InstructionGroup, Line
 from kivy.metrics import dp
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.label import Label
 from kivy.utils import escape_markup
 
 from physics_sim.core import LayoutRegion
+from physics_sim.scene.model import KIND_FULL
+from physics_sim.scene.records import ACTION_SAVED
 from physics_sim.ui.sections.base_section import BaseSection
-from physics_sim.ui.utils import format_number, format_vector_for_display
+from physics_sim.ui.utils import color_to_rgba, format_number, format_vector_for_display
 from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
     BUTTON_COLOR,
@@ -20,7 +25,13 @@ from physics_sim.ui.widgets import (
 PANEL_BG = (22, 160, 133)  # green sea
 CARD_BG = (250, 250, 250)
 SELECTED_CARD_BG = (255, 246, 191)
-CONTENTS_BUTTON_COLOR = (120, 135, 150)
+SAVED_CARD_BG = (205, 228, 248)
+LOADED_CARD_BG = (207, 240, 215)
+CONTENTS_BUTTON_COLOR = (90, 105, 120)
+RECORD_BORDER_COLOR = (40, 50, 60)
+RECORD_BORDER_WIDTH = 1.5
+DASH_LENGTH = 8.0
+DASH_GAP = 6.0
 
 VIEW_ENTITIES = "entities"
 VIEW_SCENES = "scenes"
@@ -45,13 +56,34 @@ class SelectableCard(ButtonBehavior, Panel):
     entity_id: str = ""
 
 
+def _dash_segments(x0, y0, x1, y1, dash, gap):
+    """Dashes along a straight line, as ``[x, y, x, y]`` point lists."""
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length <= 0.0:
+        return []
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    segments = []
+    start = 0.0
+    while start < length:
+        end = min(start + dash, length)
+        segments.append([x0 + ux * start, y0 + uy * start, x0 + ux * end, y0 + uy * end])
+        start = end + gap
+    return segments
+
+
 class SceneRecordCard(Panel):
-    """One save or load in the Scenes view. Its contents line can be expanded."""
+    """One save or load in the Scenes view.
+
+    Background shows the action: blue for saves, green for loads. Border shows the
+    scene kind: solid for full, dashed for partial. The contents line can be expanded.
+    """
 
     def __init__(self, record, on_toggle, **kwargs):
         super().__init__(
-            background_color=CARD_BG,
-            border_color=(180, 180, 180),
+            background_color=(
+                SAVED_CARD_BG if record.action == ACTION_SAVED else LOADED_CARD_BG
+            ),
+            border_color=None,
             orientation="vertical",
             size_hint_y=None,
             padding=[dp(8), dp(6)],
@@ -60,9 +92,14 @@ class SceneRecordCard(Panel):
         )
         self.bind(minimum_height=self.setter("height"))
         self.record = record
+        self.border_style = "solid" if record.kind == KIND_FULL else "dashed"
+        self.border_group = InstructionGroup()
+        self.canvas.after.add(self.border_group)
+        self.bind(pos=self._draw_border, size=self._draw_border)
+        self._draw_border()
 
         self.tag_label = TextLabel(
-            record.tag_line(), font_size=13, bold=True, color=HEADER_COLOR
+            record.tag_line(), font_size=13, bold=True
         )
         self.add_widget(self.tag_label)
 
@@ -84,6 +121,24 @@ class SceneRecordCard(Panel):
             record.author_line(), font_size=11, color=MUTED_TEXT_COLOR
         )
         self.add_widget(self.author_label)
+
+    def _draw_border(self, *_):
+        group = self.border_group
+        group.clear()
+        group.add(Color(*color_to_rgba(RECORD_BORDER_COLOR)))
+        width = dp(RECORD_BORDER_WIDTH)
+        # Not self.right or self.top: those are cached and can lag behind a size change.
+        left, bottom = self.x, self.y
+        right, top = left + self.width, bottom + self.height
+        if self.border_style == "solid":
+            group.add(
+                Line(rectangle=(left, bottom, self.width, self.height), width=width)
+            )
+            return
+        corners = [(left, bottom), (right, bottom), (right, top), (left, top)]
+        for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+            for points in _dash_segments(x0, y0, x1, y1, dp(DASH_LENGTH), dp(DASH_GAP)):
+                group.add(Line(points=points, width=width))
 
 
 class InventoryPanelSection(BaseSection):

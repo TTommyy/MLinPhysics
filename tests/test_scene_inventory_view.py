@@ -8,16 +8,22 @@ import sys
 from datetime import datetime
 
 from kivy.base import EventLoop
+from kivy.graphics import Line
 
 EventLoop.ensure_window()
 
 sys.path.insert(0, "tests")
 from scene_fixtures import make_scene
 
-from physics_sim.scene.records import ACTION_LOADED, record_from_scene
+from physics_sim.scene.records import ACTION_LOADED, ACTION_SAVED, record_from_scene
 from physics_sim.scene.selection import SceneSelection
 from physics_sim.ui.sections import InventoryPanelSection
-from physics_sim.ui.sections.inventory_panel_section import SceneRecordCard
+from physics_sim.ui.sections.inventory_panel_section import (
+    LOADED_CARD_BG,
+    SAVED_CARD_BG,
+    SceneRecordCard,
+)
+from physics_sim.ui.utils import color_to_rgba
 
 LOCAL = datetime(2026, 4, 11, 12, 28).astimezone()
 ENTITY = {"id": "b0", "type": "BALL", "position": (1.0, 2.0), "mass": 1.0, "radius": 0.5}
@@ -81,16 +87,90 @@ def check_empty_scenes_message():
 def check_card_shows_three_lines():
     card = _scenes().card_widgets[0]
     assert card.tag_label.text == "[LOADED] part0 12:28"
-    assert card.contents_button.text == "[+] [SCENE] 4 entities, 2 forces"
+    assert card.contents_button.text == "[+] [FULL SCENE] 4 entities, 2 forces"
     assert card.author_label.text == "[Author] John Doe 11 April 2026"
     assert card.detail_labels == []
+
+
+def _card_for(action, kind):
+    scene = make_scene(2, kind)
+    record = record_from_scene(action, "/x/a.pscene", scene, LOCAL)
+    return SceneRecordCard(record, lambda card: None)
+
+
+def check_saves_are_blue_and_loads_green():
+    saved = _card_for(ACTION_SAVED, "full")._bg_color_instr.rgba
+    loaded = _card_for(ACTION_LOADED, "full")._bg_color_instr.rgba
+    assert list(saved) == list(color_to_rgba(SAVED_CARD_BG))
+    assert list(loaded) == list(color_to_rgba(LOADED_CARD_BG))
+    assert SAVED_CARD_BG[2] > SAVED_CARD_BG[0] and SAVED_CARD_BG[2] > SAVED_CARD_BG[1]
+    assert LOADED_CARD_BG[1] > LOADED_CARD_BG[0] and LOADED_CARD_BG[1] > LOADED_CARD_BG[2]
+
+
+def _border_lines(card):
+    card.size = (200, 100)
+    return [i for i in card.border_group.children if isinstance(i, Line)]
+
+
+def check_full_scene_has_solid_border():
+    card = _card_for(ACTION_SAVED, "full")
+    assert card.border_style == "solid"
+    assert len(_border_lines(card)) == 1
+
+
+def check_partial_scene_has_dashed_border():
+    card = _card_for(ACTION_SAVED, "partial")
+    assert card.border_style == "dashed"
+    assert len(_border_lines(card)) > 4
+
+
+def check_border_follows_card_size():
+    card = _card_for(ACTION_SAVED, "partial")
+    small = len(_border_lines(card))
+    card.size = (600, 300)
+    assert len([i for i in card.border_group.children if isinstance(i, Line)]) > small
+
+
+def check_dashed_border_matches_card_after_resizing():
+    card = _card_for(ACTION_SAVED, "partial")
+    for pos, size in (((10, 20), (200, 100)), ((10, 300), (200, 40)), ((30, 50), (400, 250))):
+        card.pos = pos
+        card.size = size
+        points = [p for i in card.border_group.children if isinstance(i, Line) for p in i.points]
+        xs, ys = points[0::2], points[1::2]
+        assert (min(xs), max(xs)) == (pos[0], pos[0] + size[0]), (xs, pos, size)
+        assert (min(ys), max(ys)) == (pos[1], pos[1] + size[1]), (ys, pos, size)
+
+
+def check_dashed_border_matches_card_in_real_layout():
+    from kivy.clock import Clock
+
+    section = InventoryPanelSection()
+    section.pos, section.size = (0, 0), (300, 1000)
+    records = [record_from_scene(ACTION_LOADED, "/x/a.pscene", make_scene(2, "partial"), LOCAL) for _ in range(4)]
+    section.set_scene_records(records)
+    section.set_view("scenes")
+    for _ in range(5):
+        Clock.tick()
+    section.card_widgets[1].contents_button.dispatch("on_release")
+    for _ in range(5):
+        Clock.tick()
+    for card in section.card_widgets:
+        points = [p for i in card.border_group.children if isinstance(i, Line) for p in i.points]
+        ys = points[1::2]
+        assert (min(ys), max(ys)) == (card.y, card.y + card.height), (ys[:4], card.y, card.height)
+
+
+def check_kind_label_stays_on_contents_line():
+    assert _card_for(ACTION_SAVED, "full").contents_button.text == "[+] [FULL SCENE] 4 entities, 2 forces"
+    assert _card_for(ACTION_SAVED, "partial").contents_button.text == "[+] [PARTIAL SCENE] 4 entities, 2 forces"
 
 
 def check_contents_click_expands():
     section = _scenes()
     section.card_widgets[0].contents_button.dispatch("on_release")
     card = section.card_widgets[0]
-    assert card.contents_button.text == "[-] [SCENE] 4 entities, 2 forces"
+    assert card.contents_button.text == "[-] [FULL SCENE] 4 entities, 2 forces"
     assert [l.text for l in card.detail_labels] == ["2 Balls", "1 Rectangle", "1 Circle", "Vortex", "Explosion"]
     assert section.card_widgets[1].detail_labels == []
     card.contents_button.dispatch("on_release")

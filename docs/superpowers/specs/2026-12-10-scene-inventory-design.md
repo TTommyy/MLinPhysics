@@ -54,7 +54,7 @@ Collapsed, which is the default:
 
 ```
 [LOADED] SceneName 12:28
-[+] [SCENE] 31 entities, 2 forces
+[+] [FULL SCENE] 31 entities, 2 forces
 [Author] John Doe 11 April 2026
 ```
 
@@ -62,7 +62,7 @@ Expanded, with one line per type and zero counts left out:
 
 ```
 [LOADED] SceneName 12:28
-[-] [SCENE] 31 entities, 2 forces
+[-] [FULL SCENE] 31 entities, 2 forces
       28 Balls
       2 Rectangles
       1 Circle
@@ -71,13 +71,18 @@ Expanded, with one line per type and zero counts left out:
 [Author] John Doe 11 April 2026
 ```
 
+- **Card style:** saves have a blue background and loads a green one. Full scenes have a
+  solid border and partial scenes a dashed one. The contents line also reads `[FULL SCENE]`
+  or `[PARTIAL SCENE]`.
+- **Author field:** starts with `MLINPHYSICS_AUTHOR`, default `author@mlinphysics.com`, then
+  with the last author used that session.
 - **Name:** the file name without `.pscene`.
 - **Time:** when this save or load happened, local time, `hh:mm`.
 - **Contents:** what the file holds. A partial load shows the file's contents; what the
   merge actually added or skipped stays in the existing result message.
 - **Author line:** the save date in local time, as `D Month YYYY`. With no author, the
   line reads `[Saved] 11 April 2026`.
-- Clicking the `[SCENE]` line expands or collapses that record. Each record remembers
+- Clicking the contents line expands or collapses that record. Each record remembers
   its state while the app runs, including across page changes and toggling views.
 
 ## Scene file changes

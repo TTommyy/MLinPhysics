@@ -1,10 +1,12 @@
-"""Where the app keeps its files. Set ``MLINPHYSICS_HOME`` to move them."""
+"""App settings from the environment: where files live, and who saves them."""
 
 import os
 from pathlib import Path
 
 HOME_ENV_VAR = "MLINPHYSICS_HOME"
 DEFAULT_HOME = "~/Documents/MLinPhysics"
+AUTHOR_ENV_VAR = "MLINPHYSICS_AUTHOR"
+DEFAULT_AUTHOR = "author@mlinphysics.com"
 
 
 def home_dir() -> Path:
@@ -20,3 +22,7 @@ def ensure_scenes_dir() -> Path:
     path = scenes_dir()
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def default_author() -> str:
+    return os.environ.get(AUTHOR_ENV_VAR) or DEFAULT_AUTHOR

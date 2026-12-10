@@ -38,19 +38,25 @@ def test_name_drops_extension():
 def test_collapsed_by_default():
     record = _record()
     assert record.expanded is False
-    assert record.contents_line() == "[+] [SCENE] 4 entities, 2 forces"
+    assert record.contents_line() == "[+] [FULL SCENE] 4 entities, 2 forces"
+
+
+def test_partial_scene_is_labelled():
+    record = _record(make_scene(2, "partial"))
+    assert record.kind == "partial"
+    assert record.contents_line() == "[+] [PARTIAL SCENE] 4 entities, 2 forces"
 
 
 def test_expanded_marker():
     record = _record()
     record.expanded = True
-    assert record.contents_line() == "[-] [SCENE] 4 entities, 2 forces"
+    assert record.contents_line() == "[-] [FULL SCENE] 4 entities, 2 forces"
 
 
 def test_singular_summary():
     scene = _balls_only(1)
     scene.forces = [ForceRecord("Drag", {})]
-    assert _record(scene).contents_line() == "[+] [SCENE] 1 entity, 1 force"
+    assert _record(scene).contents_line() == "[+] [FULL SCENE] 1 entity, 1 force"
 
 
 def test_detail_lines():
@@ -100,7 +106,7 @@ def test_empty_scene():
     scene = make_scene(2)
     scene.groups, scene.order, scene.forces = {}, [], []
     record = _record(scene)
-    assert record.contents_line() == "[+] [SCENE] 0 entities, 0 forces"
+    assert record.contents_line() == "[+] [FULL SCENE] 0 entities, 0 forces"
     assert record.detail_lines() == []
 
 

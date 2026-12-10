@@ -60,7 +60,9 @@ Save and load dialogs start in `<MLINPHYSICS_HOME>/scenes`. `MLINPHYSICS_HOME` i
 environment variable that defaults to `~/Documents/MLinPhysics`. The folder is created
 when needed, and you can browse to any other folder.
 
-Scene files store when they were saved and an optional author.
+Scene files store when they were saved and an optional author. The Author field starts
+with the environment variable `MLINPHYSICS_AUTHOR`, or `author@mlinphysics.com` if it
+isn't set, then with the last author used that session.
 
 ## Scenes view
 The Entities/Scenes toggle at the top of the Inventory Panel switches to a list of every
@@ -68,12 +70,15 @@ save and load since the app started, newest first:
 
 ```
 [LOADED] SceneName 12:28
-[+] [SCENE] 31 entities, 2 forces
+[+] [PARTIAL SCENE] 31 entities, 2 forces
 [Author] John Doe 11 April 2026
 ```
 
+Saves have a blue background and loads a green one. Full scenes have a solid border and
+partial scenes a dashed one.
+
 The first line shows when that save or load happened, and the last shows when the file
-was saved. Click the `[SCENE]` line to expand or collapse the breakdown by type. The
+was saved. Click the scene line to expand or collapse the breakdown by type. The
 panel shows Entities while you select a partial scene.
 
 # Framework
@@ -102,6 +107,7 @@ All numeric values are displayed with two decimal places.
 | `G` | Toggle grid |
 | `F` | Toggle force vectors |
 | `Space` | Pause / resume |
+| Right drag (3D) | Orbit the camera |
 | `Esc` | Close a scene dialog, leave scene selection, or leave Add Mode; otherwise quit |
 
 Shortcuts are ignored while a text field has keyboard focus. Pressing `Enter` in an

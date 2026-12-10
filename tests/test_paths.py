@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from physics_sim.paths import HOME_ENV_VAR, ensure_scenes_dir, home_dir, scenes_dir
+from physics_sim.paths import (
+    AUTHOR_ENV_VAR,
+    HOME_ENV_VAR,
+    default_author,
+    ensure_scenes_dir,
+    home_dir,
+    scenes_dir,
+)
 
 
 def test_env_var_name():
@@ -49,6 +56,25 @@ def test_ensure_raises_when_home_is_a_file(monkeypatch, tmp_path):
     monkeypatch.setenv(HOME_ENV_VAR, str(target))
     with pytest.raises(OSError):
         ensure_scenes_dir()
+
+
+def test_author_env_var_name():
+    assert AUTHOR_ENV_VAR == "MLINPHYSICS_AUTHOR"
+
+
+def test_default_author(monkeypatch):
+    monkeypatch.delenv(AUTHOR_ENV_VAR, raising=False)
+    assert default_author() == "author@mlinphysics.com"
+
+
+def test_author_from_environment(monkeypatch):
+    monkeypatch.setenv(AUTHOR_ENV_VAR, "John Doe")
+    assert default_author() == "John Doe"
+
+
+def test_empty_author_env_means_default(monkeypatch):
+    monkeypatch.setenv(AUTHOR_ENV_VAR, "")
+    assert default_author() == "author@mlinphysics.com"
 
 
 def test_paths_import_without_kivy():

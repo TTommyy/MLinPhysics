@@ -198,6 +198,22 @@ def check_border_survives_while_circle_clears():
     assert len(renderer.selection_group.children) == with_border
 
 
+def check_right_click_leaves_no_red_dot():
+    # Kivy's mouse provider leaves a simulated touch, drawn as a red dot, after a right click.
+    from kivy.config import Config
+    from kivy.core.window import Window
+    from kivy.input.factory import MotionEventFactory
+
+    from physics_sim import NumpyPhysicsEngine, SimulationConfig, Simulator
+
+    Simulator(SimulationConfig(), NumpyPhysicsEngine(bounds=(12.0, 8.0)))
+    provider_id, args = Config.get("input", "mouse").split(",", 1)
+    provider = MotionEventFactory.get(provider_id)("mouse", args)
+    provider.on_mouse_press(Window, 100, 100, "right", [])
+    provider.on_mouse_release(Window, 100, 100, "right", [])
+    assert provider.touches == {}
+
+
 def check_message_can_be_shown_and_replaced():
     viewport = _viewport()
     assert viewport.message_label.opacity == 0

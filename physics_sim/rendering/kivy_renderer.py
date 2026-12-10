@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 from kivy.base import EventLoop
-from kivy.graphics import Color, InstructionGroup, Line, Rectangle
+from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 
 from physics_sim.core import LayoutRegion, Renderer
 
@@ -15,6 +15,8 @@ from ._text_cache import TextTextureCache
 VIEWPORT_BG_COLOR = (0.95, 0.95, 0.96, 1.0)
 SIM_AREA_BG_COLOR = (1.0, 1.0, 1.0, 1.0)
 SIM_AREA_BORDER_COLOR = (0.55, 0.55, 0.58, 1.0)
+SELECTING_BORDER_COLOR = (1.0, 0.85, 0.0, 1.0)
+SELECTION_CIRCLE_COLOR = (0.66, 0.56, 0.0, 1.0)
 
 
 class KivyRenderer(
@@ -70,11 +72,15 @@ class KivyRenderer(
         self.grid_group = InstructionGroup()
         self.forces_group = InstructionGroup()
         self.entities_group = InstructionGroup()
+        self.selection_group = InstructionGroup()
+        self._selecting = False
+        self._selection_circle: tuple[float, float, float] | None = None
         for group in (
             self.background_group,
             self.grid_group,
             self.forces_group,
             self.entities_group,
+            self.selection_group,
         ):
             self.instructions.add(group)
 
@@ -312,6 +318,7 @@ class KivyRenderer(
 
         self.invalidate_grid()
         self.invalidate_forces()
+        self._rebuild_selection_group()
 
     def physics_to_screen_x(self, x: float) -> float:
         """Convert physics X coordinate to screen coordinate."""
@@ -334,6 +341,60 @@ class KivyRenderer(
             self.region.left <= x <= self.region.right
             and self.region.bottom <= y <= self.region.top
         )
+
+    def entity_screen_positions(
+        self, render_data: list[dict]
+    ) -> list[tuple[str, float, float]]:
+        """Screen position of each entity's center, as ``(id, x, y)``."""
+        positions: list[tuple[str, float, float]] = []
+        for data in render_data:
+            pos = data["position"]
+            if self.dimensions == 3:
+                sx, sy, _, _ = self.project_3d(
+                    float(pos[0]), float(pos[1]), float(pos[2])
+                )
+            else:
+                sx = self.physics_to_screen_x(float(pos[0]))
+                sy = self.physics_to_screen_y(float(pos[1]))
+            positions.append((data["id"], sx, sy))
+        return positions
+
+    # ------------------------------------------------------------------ selection overlay
+    def set_selecting(self, active: bool) -> None:
+        self._selecting = bool(active)
+        self._rebuild_selection_group()
+
+    def show_selection_circle(self, cx: float, cy: float, radius: float) -> None:
+        self._selection_circle = (float(cx), float(cy), float(radius))
+        self._rebuild_selection_group()
+
+    def clear_selection_circle(self) -> None:
+        self._selection_circle = None
+        self._rebuild_selection_group()
+
+    def _rebuild_selection_group(self) -> None:
+        group = self.selection_group
+        group.clear()
+        if self._selecting:
+            region = self.region
+            group.add(Color(*SELECTING_BORDER_COLOR))
+            group.add(
+                Line(
+                    rectangle=(
+                        region.x + 1,
+                        region.y + 1,
+                        region.width - 2,
+                        region.height - 2,
+                    ),
+                    width=2.0,
+                )
+            )
+        if self._selection_circle is not None:
+            cx, cy, radius = self._selection_circle
+            group.add(Color(1.0, 0.85, 0.0, 0.14))
+            group.add(Ellipse(pos=(cx - radius, cy - radius), size=(2 * radius, 2 * radius)))
+            group.add(Color(*SELECTION_CIRCLE_COLOR))
+            group.add(Line(circle=(cx, cy, radius), width=1.6))
 
     # ------------------------------------------------------------------ toggles
     def toggle_grid(self) -> None:

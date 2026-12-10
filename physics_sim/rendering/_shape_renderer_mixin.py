@@ -32,7 +32,7 @@ class ShapeRendererMixin:
     def _init_shape_renderer(self) -> None:
         self._entity_pool: list[dict] = []
         self._entity_pool_kinds: list[str] = []
-        self.selected_entity_id: str | None = None
+        self.selected_entity_ids: set[str] = set()
 
     @staticmethod
     def _shape_kind(render_data: dict) -> str | None:
@@ -108,10 +108,7 @@ class ShapeRendererMixin:
         pos_x, pos_y = pos[0], pos[1]
         sx = self.physics_to_screen_x(float(pos_x))
         sy = self.physics_to_screen_y(float(pos_y))
-        selected = (
-            self.selected_entity_id is not None
-            and data.get("id") == self.selected_entity_id
-        )
+        selected = data.get("id") in self.selected_entity_ids
         slot["fill_color"].rgba = color_to_rgba(data.get("color"))
         slot["outline_color"].rgba = SELECTION_COLOR if selected else OUTLINE_COLOR
         render_type = data.get("render_type")
@@ -180,10 +177,7 @@ class ShapeRendererMixin:
 
         # Draw 3D bodies back-to-front
         for _, sx, sy, fp, px, py, pz, data, kind in depth_tagged:
-            selected = (
-                self.selected_entity_id is not None
-                and data.get("id") == self.selected_entity_id
-            )
+            selected = data.get("id") in self.selected_entity_ids
             if kind in ("sphere", "circle"):
                 self._draw_sphere_3d(group, sx, sy, fp, px, py, pz, data, selected)
             else:

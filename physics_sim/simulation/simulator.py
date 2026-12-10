@@ -348,7 +348,8 @@ class Simulator(App):
 
     def on_draw(self):
         renderer = self.viewport_section.renderer
-        renderer.selected_entity_id = self.entity_selector.get_selected_entity()
+        selected = self.entity_selector.get_selected_entity()
+        renderer.selected_entity_ids = {selected} if selected else set()
 
         if renderer.show_forces and (
             self._forces_render_cache is None or not renderer._grid_sample_points

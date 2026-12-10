@@ -78,6 +78,14 @@ class Force(ABC):
         """Update force parameters from config dict."""
         return True
 
+    def get_runtime_state(self) -> dict[str, float]:
+        """State that changes while running and isn't an editable parameter."""
+        return {}
+
+    def set_runtime_state(self, state: dict[str, float]) -> None:
+        """Restore state from ``get_runtime_state``. Raises ``ValueError`` if invalid."""
+        return None
+
     def get_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
         """Optional render data for visualization overlays only."""
         return {}

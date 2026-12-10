@@ -76,6 +76,15 @@ class ExplosionImpulseForce(Force):
             dt=dt,
         )
 
+    def get_runtime_state(self) -> dict[str, float]:
+        return {"time": float(self._time)}
+
+    def set_runtime_state(self, state: dict[str, float]) -> None:
+        time = validate_finite_scalar(state.get("time", 0.0), name="time")
+        if time < 0.0:
+            raise ValueError(f"time must be >= 0, got {time}")
+        self._time = time
+
     def get_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
         c = validate_vector(
             self.center, expected_dims=SUPPORTED_DIMENSIONS, name="center"

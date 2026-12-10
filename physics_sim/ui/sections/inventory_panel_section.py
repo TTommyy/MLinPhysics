@@ -7,6 +7,8 @@ from physics_sim.core import LayoutRegion
 from physics_sim.ui.sections.base_section import BaseSection
 from physics_sim.ui.utils import format_number, format_vector_for_display
 from physics_sim.ui.widgets import (
+    BUTTON_ACTIVE_COLOR,
+    BUTTON_COLOR,
     MUTED_TEXT_COLOR,
     FlatButton,
     Panel,
@@ -18,6 +20,10 @@ from physics_sim.ui.widgets import (
 PANEL_BG = (22, 160, 133)  # green sea
 CARD_BG = (250, 250, 250)
 SELECTED_CARD_BG = (255, 246, 191)
+CONTENTS_BUTTON_COLOR = (120, 135, 150)
+
+VIEW_ENTITIES = "entities"
+VIEW_SCENES = "scenes"
 HEADER_COLOR = (41, 128, 185)
 LABEL_COLOR = (0, 120, 120)
 FORCE_COLOR = (192, 57, 43)
@@ -37,6 +43,47 @@ class SelectableCard(ButtonBehavior, Panel):
     """An inventory card that can be clicked to select its entity."""
 
     entity_id: str = ""
+
+
+class SceneRecordCard(Panel):
+    """One save or load in the Scenes view. Its contents line can be expanded."""
+
+    def __init__(self, record, on_toggle, **kwargs):
+        super().__init__(
+            background_color=CARD_BG,
+            border_color=(180, 180, 180),
+            orientation="vertical",
+            size_hint_y=None,
+            padding=[dp(8), dp(6)],
+            spacing=dp(2),
+            **kwargs,
+        )
+        self.bind(minimum_height=self.setter("height"))
+        self.record = record
+
+        self.tag_label = TextLabel(
+            record.tag_line(), font_size=13, bold=True, color=HEADER_COLOR
+        )
+        self.add_widget(self.tag_label)
+
+        self.contents_button = FlatButton(
+            record.contents_line(), color=CONTENTS_BUTTON_COLOR, height=dp(26)
+        )
+        self.contents_button.bind(on_release=lambda *_: on_toggle(self))
+        self.add_widget(self.contents_button)
+
+        self.detail_labels: list[TextLabel] = []
+        if record.expanded:
+            for line in record.detail_lines():
+                label = TextLabel(line, font_size=11, color=MUTED_TEXT_COLOR)
+                label.padding = [dp(14), 0]
+                self.detail_labels.append(label)
+                self.add_widget(label)
+
+        self.author_label = TextLabel(
+            record.author_line(), font_size=11, color=MUTED_TEXT_COLOR
+        )
+        self.add_widget(self.author_label)
 
 
 class InventoryPanelSection(BaseSection):
@@ -61,6 +108,11 @@ class InventoryPanelSection(BaseSection):
         self._selection = None
         self._on_selection_change = None
 
+        self.view = VIEW_ENTITIES
+        self._scene_records: list = []
+        self._other_view_page = 0
+        self._view_before_selection = VIEW_ENTITIES
+
         self._build()
         self._refresh_page()
 
@@ -70,6 +122,17 @@ class InventoryPanelSection(BaseSection):
             "INVENTORY", font_size=17, bold=True, color=(255, 255, 255)
         )
         self.add_widget(self.title_label)
+
+        toggle = hbox(spacing=6, height=dp(30))
+        self.entities_button = FlatButton("Entities", height=dp(30))
+        self.entities_button.bind(on_release=lambda *_: self.set_view(VIEW_ENTITIES))
+        self.scenes_button = FlatButton("Scenes", height=dp(30))
+        self.scenes_button.bind(on_release=lambda *_: self.set_view(VIEW_SCENES))
+        toggle.add_widget(self.entities_button)
+        toggle.add_widget(self.scenes_button)
+        self.add_widget(toggle)
+        self._paint_toggle()
+
         self.summary_label = TextLabel(
             "Entities: 0", font_size=12, color=(240, 240, 240)
         )
@@ -98,9 +161,16 @@ class InventoryPanelSection(BaseSection):
     # ------------------------------------------------------------------ selection
     def set_selection_mode(self, selection, on_change=None) -> None:
         """Make cards selectable, or return to normal with ``selection=None``."""
+        if selection is not None and self._selection is None:
+            self._view_before_selection = self.view
         self._selection = selection
         self._on_selection_change = on_change
-        self.current_page = 0
+        self.entities_button.disabled = selection is not None
+        self.scenes_button.disabled = selection is not None
+        target = VIEW_ENTITIES if selection is not None else self._view_before_selection
+        self.set_view(target)
+        if self.view == VIEW_ENTITIES:
+            self.current_page = 0
         self._recompute_pages()
         self._refresh_page()
 
@@ -109,6 +179,36 @@ class InventoryPanelSection(BaseSection):
         self._refresh_page()
         if self._on_selection_change:
             self._on_selection_change()
+
+    # ------------------------------------------------------------------ views
+    def set_view(self, view: str) -> None:
+        if view != self.view:
+            self.view = view
+            self.current_page, self._other_view_page = (
+                self._other_view_page,
+                self.current_page,
+            )
+            self._paint_toggle()
+        self._update_page_from_cache()
+
+    def set_scene_records(self, records: list) -> None:
+        self._scene_records = records
+        if self.view == VIEW_SCENES:
+            self._recompute_pages()
+            self._refresh_page()
+
+    def _paint_toggle(self) -> None:
+        showing_scenes = self.view == VIEW_SCENES
+        self.entities_button.set_color(
+            BUTTON_COLOR if showing_scenes else BUTTON_ACTIVE_COLOR
+        )
+        self.scenes_button.set_color(
+            BUTTON_ACTIVE_COLOR if showing_scenes else BUTTON_COLOR
+        )
+
+    def _on_record_toggle(self, card: SceneRecordCard) -> None:
+        card.record.expanded = not card.record.expanded
+        self._refresh_page()
 
     # ------------------------------------------------------------------ paging
     def _on_prev_page(self, *_):
@@ -125,15 +225,21 @@ class InventoryPanelSection(BaseSection):
         self.current_page = max(0, min(int(page), self.total_pages - 1))
         self._update_page_from_cache()
 
+    def _active_items(self) -> list:
+        if self.view == VIEW_SCENES:
+            return self._scene_records
+        return self._cached_inventory_data
+
     def _recompute_pages(self):
-        count = len(self._cached_inventory_data)
+        items = self._active_items()
+        count = len(items)
         self.total_pages = max(
             1, (count + self.items_per_page - 1) // self.items_per_page
         )
         self.current_page = max(0, min(self.current_page, self.total_pages - 1))
         start = self.current_page * self.items_per_page
         end = min(start + self.items_per_page, count)
-        self._cached_page_entities = self._cached_inventory_data[start:end]
+        self._cached_page_entities = items[start:end]
 
     def _update_page_from_cache(self):
         self._recompute_pages()
@@ -142,13 +248,18 @@ class InventoryPanelSection(BaseSection):
 
     def render_with_data(self, inventory_data: list[dict]):
         self._cached_inventory_data = list(inventory_data or [])
-        self._recompute_pages()
-        self._refresh_page()
+        if self.view == VIEW_ENTITIES:
+            self._recompute_pages()
+            self._refresh_page()
 
     # ------------------------------------------------------------------ cards
     def _refresh_page(self):
-        count = len(self._cached_inventory_data)
-        if self._selection is None:
+        count = len(self._active_items())
+        showing_scenes = self.view == VIEW_SCENES
+        self.title_label.text = "SCENES" if showing_scenes else "INVENTORY"
+        if showing_scenes:
+            self.summary_label.text = f"Records: {count}"
+        elif self._selection is None:
             self.summary_label.text = f"Entities: {count}"
         else:
             self.summary_label.text = (
@@ -161,6 +272,21 @@ class InventoryPanelSection(BaseSection):
         content = self.cards_scroll.content
         content.clear_widgets()
         self.card_widgets = []
+        if showing_scenes:
+            for record in self._cached_page_entities:
+                card = SceneRecordCard(record, self._on_record_toggle)
+                self.card_widgets.append(card)
+                content.add_widget(card)
+            if not self._cached_page_entities:
+                content.add_widget(
+                    TextLabel(
+                        "No scenes saved or loaded yet.",
+                        font_size=12,
+                        color=(240, 240, 240),
+                    )
+                )
+            return
+
         if not self._cached_page_entities:
             content.add_widget(
                 TextLabel(

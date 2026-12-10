@@ -41,7 +41,11 @@ INFO_TEXT_COLOR = (225, 225, 225)
 
 class SceneFileDialog:
     def __init__(
-        self, mode: str, start_dir: str, on_confirm: Callable[[str], None]
+        self,
+        mode: str,
+        start_dir: str,
+        on_confirm: Callable[[str], None],
+        author: str = "",
     ) -> None:
         self.mode = mode
         self.on_confirm = on_confirm
@@ -63,8 +67,11 @@ class SceneFileDialog:
         self.name_input = InputField(hint_text="Scene name")
         self.name_input.bind(text=self._on_name_changed)
         self.name_input.bind(on_text_validate=lambda *_: self.confirm())
+        self.author_input = InputField(text=author, hint_text="Author (optional)")
+        self.author_input.bind(on_text_validate=lambda *_: self.confirm())
         if not self.is_load:
             root.add_widget(self.name_input)
+            root.add_widget(self.author_input)
 
         self.message_label = TextLabel("", font_size=12, color=INFO_TEXT_COLOR)
         root.add_widget(self.message_label)

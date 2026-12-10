@@ -56,6 +56,26 @@ buttons:
     only one instance replaces the existing force of that type.
   - The simulation is paused after any load.
 
+Save and load dialogs start in `<MLINPHYSICS_HOME>/scenes`. `MLINPHYSICS_HOME` is an
+environment variable that defaults to `~/Documents/MLinPhysics`. The folder is created
+when needed, and you can browse to any other folder.
+
+Scene files store when they were saved and an optional author.
+
+## Scenes view
+The Entities/Scenes toggle at the top of the Inventory Panel switches to a list of every
+save and load since the app started, newest first:
+
+```
+[LOADED] SceneName 12:28
+[+] [SCENE] 31 entities, 2 forces
+[Author] John Doe 11 April 2026
+```
+
+The first line shows when that save or load happened, and the last shows when the file
+was saved. Click the `[SCENE]` line to expand or collapse the breakdown by type. The
+panel shows Entities while you select a partial scene.
+
 # Framework
 The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
 - `physics_sim/simulation/simulator.py` - `Simulator` (a `kivy.app.App`) owns the

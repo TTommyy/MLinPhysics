@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+from physics_sim.paths import ensure_scenes_dir, scenes_dir
 from physics_sim.scene.codec import read_scene, write_scene
 from physics_sim.scene.geometry import (
     MIN_HIT_PX,
@@ -18,6 +19,12 @@ from physics_sim.scene.model import (
     SceneData,
     SceneFileError,
     format_counts,
+)
+from physics_sim.scene.records import (
+    ACTION_LOADED,
+    ACTION_SAVED,
+    SceneRecord,
+    record_from_scene,
 )
 from physics_sim.scene.selection import SceneSelection
 from physics_sim.ui.scene_file_dialog import SceneFileDialog
@@ -35,7 +42,9 @@ class SceneController:
         self.selection: SceneSelection | None = None
         self.dialog: SceneFileDialog | None = None
         self._was_paused = False
-        self._last_dir = str(Path.home())
+        self.records: list[SceneRecord] = []
+        self._last_dir: str | None = None
+        self._last_author = ""
         self._last_error = ""
         self._bind_callbacks()
 
@@ -180,8 +189,24 @@ class SceneController:
 
     # ------------------------------------------------------------------ saving
     def _open_dialog(self, mode: str, on_confirm) -> None:
-        self.dialog = SceneFileDialog(mode, self._last_dir, on_confirm)
+        start_dir = self._last_dir
+        problem = ""
+        if start_dir is None:
+            try:
+                start_dir = str(ensure_scenes_dir())
+            except OSError:
+                start_dir = str(Path.home())
+                problem = f"Can't create {scenes_dir()}."
+        self.dialog = SceneFileDialog(
+            mode, start_dir, on_confirm, author=self._last_author
+        )
         self.dialog.open()
+        if problem:
+            self.dialog.set_error(problem)
+
+    def _add_record(self, action: str, path: str, scene: SceneData) -> None:
+        self.records.insert(0, record_from_scene(action, path, scene))
+        self.sim.inventory_section.set_scene_records(self.records)
 
     def request_save_full(self) -> None:
         self._open_dialog("save_full", lambda path: self._confirm_save(path, KIND_FULL))
@@ -192,7 +217,7 @@ class SceneController:
         )
 
     def _confirm_save(self, path: str, kind: str) -> None:
-        if not self.save_to(path, kind):
+        if not self.save_to(path, kind, self.dialog.author_input.text):
             self.dialog.set_error(self._last_error)
             return
         self._last_dir = os.path.dirname(path)
@@ -200,7 +225,7 @@ class SceneController:
         if kind == KIND_PARTIAL:
             self.exit_editor()
 
-    def save_to(self, path: str, kind: str) -> bool:
+    def save_to(self, path: str, kind: str, author: str = "") -> bool:
         sim = self.sim
         viewport = sim.viewport_section
         try:
@@ -210,15 +235,20 @@ class SceneController:
                     forces=self.selection.forces,
                     kind=KIND_PARTIAL,
                     sim_time=sim._simulation_time,
+                    author=author,
                 )
             else:
-                scene = sim.engine.export_scene(sim_time=sim._simulation_time)
+                scene = sim.engine.export_scene(
+                    sim_time=sim._simulation_time, author=author
+                )
             write_scene(path, scene)
         except (SceneFileError, ValueError) as exc:
             logger.error("Failed to save scene: %s", exc)
             self._last_error = str(exc)
             viewport.show_message(self._last_error, is_error=True)
             return False
+        self._last_author = scene.author
+        self._add_record(ACTION_SAVED, path, scene)
         counts = format_counts(len(scene.order), len(scene.forces))
         viewport.show_message(f"Saved {os.path.basename(path)}: {counts}.")
         return True
@@ -246,6 +276,7 @@ class SceneController:
 
         if not self.sim.engine.is_paused():
             self.sim.pause()
+        self._add_record(ACTION_LOADED, path, scene)
         self._last_dir = os.path.dirname(path)
         if self.dialog_open:
             self.dialog.dismiss()

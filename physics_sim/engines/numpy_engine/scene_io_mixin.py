@@ -1,5 +1,6 @@
 """Convert between engine state and ``SceneData``."""
 
+import uuid
 from collections.abc import Iterable
 
 import numpy as np
@@ -134,16 +135,18 @@ class SceneIOMixin:
     # ------------------------------------------------------------------ import
     def import_scene(self, scene: SceneData, mode: str) -> ImportReport:
         """Load ``scene``. Everything is validated before the engine changes."""
-        if mode != "replace":
-            raise ValueError(f"Unsupported import mode: {mode!r}")
-        return self._import_replace(scene)
+        if mode == "replace":
+            return self._import_replace(scene)
+        if mode == "merge":
+            return self._import_merge(scene)
+        raise ValueError(f"Unsupported import mode: {mode!r}")
 
     def _import_replace(self, scene: SceneData) -> ImportReport:
         if tuple(scene.bounds) != tuple(self.bounds):
             raise ValueError(
                 f"Scene bounds {scene.bounds} don't match engine bounds {self.bounds}"
             )
-        entities = self._build_scene_entities(scene, {})
+        entities = self._build_scene_entities(scene)
         forces = [force_from_record(r, self._dimensions) for r in scene.forces]
         self.clear()
         self.clear_forces()
@@ -155,9 +158,56 @@ class SceneIOMixin:
             added=len(entities), forces_added=[type(f).get_name() for f in forces]
         )
 
-    def _build_scene_entities(
-        self, scene: SceneData, new_ids: dict[str, str]
-    ) -> list[Entity]:
+    def _import_merge(self, scene: SceneData) -> ImportReport:
+        if scene.dimensions != self._dimensions:
+            raise ValueError(
+                f"Can't merge a {scene.dimensions}D scene into a "
+                f"{self._dimensions}D scene"
+            )
+        report = ImportReport()
+        entities = self._build_scene_entities(scene)
+        forces = [force_from_record(r, self._dimensions) for r in scene.forces]
+
+        kept = [e for e in entities if self._is_in_bounds(e.position)]
+        report.skipped_out_of_bounds = len(entities) - len(kept)
+        taken = set(self._id_to_index) | {e.id for e in kept}
+        used: set[str] = set()
+        for entity in kept:
+            if entity.id in self._id_to_index or entity.id in used:
+                entity.id = _new_entity_id(taken)
+                taken.add(entity.id)
+                report.ids_reassigned += 1
+            used.add(entity.id)
+
+        for entity in kept:
+            self.add_entity(entity)
+        report.added = len(kept)
+
+        for force in forces:
+            name = type(force).get_name()
+            slot = next(
+                (
+                    i
+                    for i, active in enumerate(self.forces)
+                    if type(active) is type(force)
+                ),
+                None,
+            )
+            if force.is_unique() and slot is not None:
+                self.forces[slot] = force
+                report.forces_replaced.append(name)
+            else:
+                self.add_force(force)
+                report.forces_added.append(name)
+        return report
+
+    def _is_in_bounds(self, position: np.ndarray) -> bool:
+        return all(
+            0.0 <= float(position[k]) <= float(self.bounds[k])
+            for k in range(self._dimensions)
+        )
+
+    def _build_scene_entities(self, scene: SceneData) -> list[Entity]:
         if len(set(scene.order)) != len(scene.order):
             raise ValueError("Scene has duplicate entity ids")
         rows: dict[str, tuple[str, int]] = {}
@@ -168,11 +218,18 @@ class SceneIOMixin:
         for entity_id in scene.order:
             group, row = rows[entity_id]
             entity = _BUILDERS[group](
-                scene.groups[group], row, new_ids.get(entity_id, entity_id), scene.dimensions
+                scene.groups[group], row, entity_id, scene.dimensions
             )
             self._validate_entity_for_engine(entity)
             entities.append(entity)
         return entities
+
+
+def _new_entity_id(taken: set[str]) -> str:
+    while True:
+        candidate = uuid.uuid4().hex[:8]
+        if candidate not in taken:
+            return candidate
 
 
 def _color(columns: dict[str, np.ndarray], row: int) -> tuple[int, ...]:

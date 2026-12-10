@@ -43,3 +43,6 @@ htmlcov/
 Thumbs.db
 
 .cursor
+
+# Brainstorming mockups
+.superpowers/

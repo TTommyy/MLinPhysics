@@ -73,3 +73,10 @@ class SceneSummary:
     dimensions: int
     entity_count: int
     force_count: int
+
+
+def format_counts(entities: int, forces: int) -> str:
+    """For example ``1 entity, 2 forces``."""
+    entity_word = "entity" if entities == 1 else "entities"
+    force_word = "force" if forces == 1 else "forces"
+    return f"{entities} {entity_word}, {forces} {force_word}"

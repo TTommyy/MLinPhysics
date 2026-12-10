@@ -84,6 +84,11 @@ class PlacementControls:
         """Cycle to next entity type (for keyboard shortcut)."""
         self._cycle_object_type(None)
 
+    def set_scene_locked(self, locked: bool):
+        """Disable placement while selecting a scene."""
+        self.add_mode_button.disabled = locked
+        self.object_type_button.disabled = locked
+
     def get_layout(self):
         """Get the widget layout."""
         return self.layout

@@ -101,6 +101,11 @@ class DisplayControls:
         self.forces_button.text = f"Forces: {'ON' if enabled else 'OFF'}"
         self.forces_button.set_color(_state_color(enabled))
 
+    def set_scene_locked(self, locked: bool):
+        """Disable the controls that can't be used while selecting a scene."""
+        self.dimension_button.disabled = locked
+        self.pause_button.disabled = locked
+
     def get_layout(self):
         """Get the widget layout."""
         return self.layout

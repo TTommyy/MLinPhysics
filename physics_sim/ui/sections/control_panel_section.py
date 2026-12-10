@@ -78,13 +78,18 @@ class ControlPanelSection(BaseSection):
         content.add_widget(selection if active else editor)
         self.editor_title.text = "SCENE SELECTION" if active else "ENTITY EDITOR"
 
-    def update_status(self, add_mode: bool | None = None, paused: bool | None = None):
+    def update_status(
+        self,
+        add_mode: bool | None = None,
+        paused: bool | None = None,
+        selecting: bool = False,
+    ):
         """Refresh the status/mode indicator."""
         if add_mode is None:
             add_mode = self.placement_controls.add_mode
         if paused is None:
             paused = self.display_controls.is_paused
-        self.status_display.set_mode(add_mode, paused)
+        self.status_display.set_mode(add_mode, paused, selecting)
 
     def set_forces_toggle_handler(self, handler):
         self.display_controls.on_forces_toggle = handler

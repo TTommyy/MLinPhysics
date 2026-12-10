@@ -1,0 +1,221 @@
+"""Connects scene saving and loading to the engine, panels and dialogs."""
+
+import logging
+import os
+from pathlib import Path
+
+from physics_sim.scene.codec import write_scene
+from physics_sim.scene.geometry import (
+    MIN_HIT_PX,
+    entities_in_circle,
+    hit_test_2d,
+    hit_test_3d,
+)
+from physics_sim.scene.model import (
+    KIND_FULL,
+    KIND_PARTIAL,
+    SceneFileError,
+    format_counts,
+)
+from physics_sim.scene.selection import SceneSelection
+from physics_sim.ui.scene_file_dialog import SceneFileDialog
+
+logger = logging.getLogger(__name__)
+
+SELECTING_HINT = (
+    "SELECTING · simulation paused · drag = circle · click = toggle · Esc = exit"
+)
+
+
+class SceneController:
+    def __init__(self, simulator) -> None:
+        self.sim = simulator
+        self.selection: SceneSelection | None = None
+        self.dialog: SceneFileDialog | None = None
+        self._was_paused = False
+        self._last_dir = str(Path.home())
+        self._last_error = ""
+        self._bind_callbacks()
+
+    def _bind_callbacks(self) -> None:
+        control = self.sim.control_section
+        controls = control.scene_controls
+        controls.on_save_full = self.request_save_full
+        controls.on_save_partial = self.enter_editor
+
+        panel = control.scene_selection_panel
+        panel.on_select_all = self._select_all
+        panel.on_clear = self._clear_selection
+        panel.on_save = self.request_save_selection
+        panel.on_cancel = self.exit_editor
+
+        viewport = self.sim.viewport_section
+        viewport.on_selection_click = self._on_viewport_click
+        viewport.on_selection_circle = self._on_viewport_circle
+        viewport.on_selection_preview = self._on_viewport_preview
+
+    @property
+    def is_editing(self) -> bool:
+        return self.selection is not None
+
+    @property
+    def dialog_open(self) -> bool:
+        return self.dialog is not None and self.dialog.is_open
+
+    # ------------------------------------------------------------------ editor
+    def enter_editor(self) -> None:
+        if self.is_editing:
+            return
+        sim = self.sim
+        self._was_paused = sim.engine.is_paused()
+        if not self._was_paused:
+            sim.pause()
+        sim.control_section.placement_controls.set_add_mode(False)
+        sim._on_add_mode_toggle(False)
+        sim.entity_selector.clear_selection()
+        sim.control_section.entity_editor.clear()
+
+        self.selection = SceneSelection()
+        self._apply_mode(True)
+        sim.inventory_section.set_selection_mode(self.selection, self._on_changed)
+        sim.force_manager_section.set_selection_mode(self.selection, self._on_changed)
+        self._on_changed()
+        sim._update_status()
+
+    def exit_editor(self) -> None:
+        if not self.is_editing:
+            return
+        sim = self.sim
+        self.selection = None
+        self._apply_mode(False)
+        sim.inventory_section.set_selection_mode(None)
+        sim.force_manager_section.set_selection_mode(None)
+        if not self._was_paused:
+            sim.pause()
+        sim._refresh_inventory()
+        sim._update_status()
+
+    def _apply_mode(self, active: bool) -> None:
+        control = self.sim.control_section
+        control.display_controls.set_scene_locked(active)
+        control.placement_controls.set_scene_locked(active)
+        control.scene_controls.set_locked(active)
+        control.show_scene_selection(active)
+        viewport = self.sim.viewport_section
+        viewport.selection_mode = active
+        viewport.set_hint(SELECTING_HINT if active else "")
+        viewport.renderer.set_selecting(active)
+
+    def _on_changed(self) -> None:
+        engine = self.sim.engine
+        selection = self.selection
+        all_selected = selection.entity_count == len(
+            engine.get_render_data()
+        ) and selection.force_count == len(engine.get_forces())
+        self.sim.control_section.scene_selection_panel.update_counts(
+            selection.entity_count, selection.force_count, all_selected
+        )
+        self.sim._refresh_inventory()
+        self.sim.force_manager_section.refresh_selection()
+
+    def _select_all(self) -> None:
+        engine = self.sim.engine
+        self.selection.select_all(
+            (d["id"] for d in engine.get_render_data()), engine.get_forces()
+        )
+        self._on_changed()
+
+    def _clear_selection(self) -> None:
+        self.selection.clear()
+        self._on_changed()
+
+    # ------------------------------------------------------------------ viewport
+    def _on_viewport_click(self, x: float, y: float) -> None:
+        renderer = self.sim.viewport_section.renderer
+        data = self.sim.engine.get_render_data()
+        if renderer.dimensions == 3:
+            hit = hit_test_3d(x, y, data, renderer.project_3d, renderer._scale_3d)
+        else:
+            hit = hit_test_2d(
+                renderer.screen_to_physics_x(x),
+                renderer.screen_to_physics_y(y),
+                data,
+                MIN_HIT_PX / renderer.scale,
+            )
+        if hit is not None:
+            self.selection.toggle_entity(hit)
+            self._on_changed()
+
+    def _ids_in_circle(self, cx: float, cy: float, radius: float) -> list[str]:
+        renderer = self.sim.viewport_section.renderer
+        points = renderer.entity_screen_positions(self.sim.engine.get_render_data())
+        return entities_in_circle(points, cx, cy, radius)
+
+    def _on_viewport_circle(self, cx: float, cy: float, radius: float) -> None:
+        self.selection.add_entities(self._ids_in_circle(cx, cy, radius))
+        self._on_changed()
+
+    def _on_viewport_preview(self, cx: float, cy: float, radius: float) -> int:
+        selected = self.selection.entity_ids
+        return sum(1 for i in self._ids_in_circle(cx, cy, radius) if i not in selected)
+
+    # ------------------------------------------------------------------ keyboard
+    def handle_key(self, name: str) -> bool | None:
+        """``True``: handled. ``False``: let text input have it. ``None``: no opinion."""
+        if self.dialog_open:
+            if name == "escape":
+                self.dialog.dismiss()
+                return True
+            return False
+        if self.is_editing:
+            if name == "escape":
+                self.exit_editor()
+                return True
+            if name in ("a", "space", "tab"):
+                return True
+        return None
+
+    # ------------------------------------------------------------------ saving
+    def _open_dialog(self, mode: str, on_confirm) -> None:
+        self.dialog = SceneFileDialog(mode, self._last_dir, on_confirm)
+        self.dialog.open()
+
+    def request_save_full(self) -> None:
+        self._open_dialog("save_full", lambda path: self._confirm_save(path, KIND_FULL))
+
+    def request_save_selection(self) -> None:
+        self._open_dialog(
+            "save_partial", lambda path: self._confirm_save(path, KIND_PARTIAL)
+        )
+
+    def _confirm_save(self, path: str, kind: str) -> None:
+        if not self.save_to(path, kind):
+            self.dialog.set_error(self._last_error)
+            return
+        self._last_dir = os.path.dirname(path)
+        self.dialog.dismiss()
+        if kind == KIND_PARTIAL:
+            self.exit_editor()
+
+    def save_to(self, path: str, kind: str) -> bool:
+        sim = self.sim
+        viewport = sim.viewport_section
+        try:
+            if kind == KIND_PARTIAL:
+                scene = sim.engine.export_scene(
+                    entity_ids=self.selection.entity_ids,
+                    forces=self.selection.forces,
+                    kind=KIND_PARTIAL,
+                    sim_time=sim._simulation_time,
+                )
+            else:
+                scene = sim.engine.export_scene(sim_time=sim._simulation_time)
+            write_scene(path, scene)
+        except (SceneFileError, ValueError) as exc:
+            logger.error("Failed to save scene: %s", exc)
+            self._last_error = str(exc)
+            viewport.show_message(self._last_error, is_error=True)
+            return False
+        counts = format_counts(len(scene.order), len(scene.forces))
+        viewport.show_message(f"Saved {os.path.basename(path)}: {counts}.")
+        return True

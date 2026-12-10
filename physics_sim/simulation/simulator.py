@@ -13,6 +13,7 @@ from physics_sim.core import PhysicsEngine
 from physics_sim.engines import NumpyPhysicsEngine
 from physics_sim.forces import get_supported_forces
 from physics_sim.simulation.config import SimulationConfig
+from physics_sim.simulation.scene_controller import SceneController
 from physics_sim.ui import EntitySelector
 from physics_sim.ui.sections import (
     ControlPanelSection,
@@ -88,6 +89,7 @@ class Simulator(App):
 
         self.entity_selector = EntitySelector()
         self._setup_callbacks()
+        self.scene = SceneController(self)
 
         self.add_mode = False
 
@@ -309,7 +311,10 @@ class Simulator(App):
                 self._energy_timer = 0.0
 
         self._inventory_timer += delta_time
-        if self._inventory_timer >= self._config.inventory_update_interval:
+        if (
+            self._inventory_timer >= self._config.inventory_update_interval
+            and not self.scene.is_editing
+        ):
             self._refresh_inventory()
             self.force_manager_section.update_active_forces(
                 self.engine.get_forces()
@@ -329,7 +334,12 @@ class Simulator(App):
         )
 
     def _refresh_inventory(self):
-        self.inventory_section.render_with_data(self.engine.get_inventory_data())
+        data = (
+            self.engine.get_scene_inventory_data()
+            if self.scene.is_editing
+            else self.engine.get_inventory_data()
+        )
+        self.inventory_section.render_with_data(data)
 
     def _refresh_forces_render_cache(self):
         renderer = self.viewport_section.renderer
@@ -344,12 +354,17 @@ class Simulator(App):
         )
 
     def _update_status(self):
-        self.control_section.update_status(self.add_mode, self.engine.is_paused())
+        self.control_section.update_status(
+            self.add_mode, self.engine.is_paused(), self.scene.is_editing
+        )
 
     def on_draw(self):
         renderer = self.viewport_section.renderer
         selected = self.entity_selector.get_selected_entity()
-        renderer.selected_entity_ids = {selected} if selected else set()
+        if self.scene.is_editing:
+            renderer.selected_entity_ids = set(self.scene.selection.entity_ids)
+        else:
+            renderer.selected_entity_ids = {selected} if selected else set()
 
         if renderer.show_forces and (
             self._forces_render_cache is None or not renderer._grid_sample_points
@@ -376,6 +391,9 @@ class Simulator(App):
         name = KEY_NAMES.get(key)
         if name is None:
             return False
+        handled = self.scene.handle_key(name)
+        if handled is not None:
+            return handled
         if name != "escape" and self._any_text_input_focused():
             return False
         return bool(self.on_key_press(name, modifiers))
@@ -418,7 +436,7 @@ class Simulator(App):
 
     def on_mouse_press(self, x: float, y: float, button="left", modifiers=None):
         logger.debug(f"Mouse click: button={button}, screen=({x:.2f}, {y:.2f})")
-        if button not in ("left", 1):
+        if button not in ("left", 1) or self.scene.is_editing:
             return
 
         renderer = self.viewport_section.renderer

@@ -367,6 +367,10 @@ class ForceManagerSection(BaseSection):
         )
         self._build_ui()
 
+    def refresh_selection(self) -> None:
+        if self._selection is not None:
+            self._build_ui()
+
     def go_to_page(self, page: int) -> None:
         self.current_page = max(0, min(int(page), self.total_pages - 1))
         self._build_force_list()

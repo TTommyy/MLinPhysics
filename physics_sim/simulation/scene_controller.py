@@ -4,7 +4,7 @@ import logging
 import os
 from pathlib import Path
 
-from physics_sim.scene.codec import write_scene
+from physics_sim.scene.codec import read_scene, write_scene
 from physics_sim.scene.geometry import (
     MIN_HIT_PX,
     entities_in_circle,
@@ -14,6 +14,8 @@ from physics_sim.scene.geometry import (
 from physics_sim.scene.model import (
     KIND_FULL,
     KIND_PARTIAL,
+    ImportReport,
+    SceneData,
     SceneFileError,
     format_counts,
 )
@@ -42,6 +44,7 @@ class SceneController:
         controls = control.scene_controls
         controls.on_save_full = self.request_save_full
         controls.on_save_partial = self.enter_editor
+        controls.on_load = self.request_load
 
         panel = control.scene_selection_panel
         panel.on_select_all = self._select_all
@@ -219,3 +222,55 @@ class SceneController:
         counts = format_counts(len(scene.order), len(scene.forces))
         viewport.show_message(f"Saved {os.path.basename(path)}: {counts}.")
         return True
+
+    # ------------------------------------------------------------------ loading
+    def request_load(self) -> None:
+        self._open_dialog("load", self.load_from)
+
+    def load_from(self, path: str) -> bool:
+        name = os.path.basename(path)
+        try:
+            scene = read_scene(path)
+            if scene.kind == KIND_FULL:
+                self.sim.apply_scene_replace(scene)
+                message = f"Loaded {name}. Scene replaced. Paused."
+            else:
+                message = self._merge(scene, name)
+        except (SceneFileError, ValueError) as exc:
+            logger.error("Failed to load scene: %s", exc)
+            if self.dialog_open:
+                self.dialog.set_error(str(exc))
+            else:
+                self.sim.viewport_section.show_message(str(exc), is_error=True)
+            return False
+
+        if not self.sim.engine.is_paused():
+            self.sim.pause()
+        self._last_dir = os.path.dirname(path)
+        if self.dialog_open:
+            self.dialog.dismiss()
+        self.sim.viewport_section.show_message(message)
+        return True
+
+    def _merge(self, scene: SceneData, name: str) -> str:
+        engine = self.sim.engine
+        if scene.dimensions != engine.dimensions:
+            raise ValueError(
+                f"Can't merge: {name} is {scene.dimensions}D and the current scene "
+                f"is {engine.dimensions}D. Nothing was changed."
+            )
+        report = engine.import_scene(scene, "merge")
+        self.sim.refresh_after_merge()
+        return f"Merged {name}: {_describe_merge(report)}. Paused."
+
+
+def _describe_merge(report: ImportReport) -> str:
+    parts = [f"{report.added} added"]
+    if report.skipped_out_of_bounds:
+        parts.append(f"{report.skipped_out_of_bounds} skipped (out of bounds)")
+    if report.ids_reassigned:
+        word = "ID" if report.ids_reassigned == 1 else "IDs"
+        parts.append(f"{report.ids_reassigned} {word} reassigned")
+    parts.extend(f"{name} replaced" for name in report.forces_replaced)
+    parts.extend(f"{name} added" for name in report.forces_added)
+    return ", ".join(parts)

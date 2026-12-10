@@ -29,8 +29,6 @@ def _sim(dims=2):
     bounds = (12.0, 8.0, 6.0)[:dims]
     sim = Simulator(cfg, NumpyPhysicsEngine(bounds=bounds))
     sim.setup()
-    if dims == 3:
-        pass
     for name, x in (("a", 2.0), ("b", 4.0), ("c", 10.0)):
         sim.engine.add_entity(
             Ball(np.array([x, 3.0, 3.0][:dims]), np.array([1.0, 0.0, 0.0][:dims]), entity_id=name, radius=0.3)

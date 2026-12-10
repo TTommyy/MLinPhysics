@@ -12,6 +12,7 @@ from kivy.uix.textinput import TextInput
 from physics_sim.core import PhysicsEngine
 from physics_sim.engines import NumpyPhysicsEngine
 from physics_sim.forces import get_supported_forces
+from physics_sim.scene.model import SceneData
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
 from physics_sim.ui import EntitySelector
@@ -258,6 +259,11 @@ class Simulator(App):
         )
         if was_paused:
             new_engine.pause()
+        self._install_engine(new_engine)
+
+    def _install_engine(self, new_engine: NumpyPhysicsEngine) -> None:
+        """Switch the app to ``new_engine``, whose bounds are already in the config."""
+        dims = new_engine.dimensions
         self.engine = new_engine
 
         self.viewport_section.renderer.set_dimensions(
@@ -282,6 +288,34 @@ class Simulator(App):
         self._refresh_inventory()
         self._refresh_forces_render_cache()
         self._update_status()
+        self.on_draw()
+
+    def apply_scene_replace(self, scene: SceneData) -> None:
+        """Replace the whole simulation. Raises before changing anything if invalid."""
+        new_engine = NumpyPhysicsEngine(
+            bounds=scene.bounds,
+            bvh=scene.bvh_enabled,
+            friction_enabled=scene.friction_enabled,
+        )
+        new_engine.import_scene(scene, "replace")
+        if self.engine.is_paused():
+            new_engine.pause()
+
+        self.control_section.placement_controls.set_add_mode(False)
+        self._on_add_mode_toggle(False)
+        self.control_section.entity_editor.clear()
+
+        self._config.sim_width = scene.bounds[0]
+        self._config.sim_height = scene.bounds[1]
+        if scene.dimensions == 3:
+            self._config.sim_depth = scene.bounds[2]
+        self._install_engine(new_engine)
+        self._simulation_time = scene.sim_time
+
+    def refresh_after_merge(self) -> None:
+        self.force_manager_section.update_active_forces(self.engine.get_forces())
+        self._refresh_inventory()
+        self._refresh_forces_render_cache()
         self.on_draw()
 
     def toggle_dimensions(self) -> int:

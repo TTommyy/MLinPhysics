@@ -51,7 +51,6 @@ def check_selected_set_highlights_in_3d():
         {"id": "a", "render_type": "sphere", "position": (2.0, 2.0, 2.0), "radius": 0.5, "color": (1, 2, 3)},
         {"id": "b", "render_type": "box", "position": (4.0, 4.0, 2.0), "width": 1.0, "height": 1.0, "depth": 1.0, "color": (1, 2, 3)},
     ]
-    plain = 0
     renderer.render_entities(data)
     plain = [c.rgba[:] for c in renderer.entities_group.children if c.__class__.__name__ == "Color"]
     renderer.selected_entity_ids = {"a", "b"}

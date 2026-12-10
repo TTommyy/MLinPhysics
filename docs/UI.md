@@ -36,6 +36,26 @@
 ![View](./image/inventory_panel.png)
 - Allows to see paramenters of all entities in simulation.
 
+# Scenes
+Scene files use the `.pscene` extension. The Scene group in the Control Panel has three
+buttons:
+- **Save Full Scene** saves every entity and force, with the simulation's bounds,
+  settings and time.
+- **Save Partial Scene...** opens selection mode. The Entity Editor panel changes to
+  show the selection controls, and the simulation pauses until you finish. Select items
+  in any of these ways:
+  - click an entity in the ViewPort;
+  - click an entity's card in the Inventory, which also lists obstacles while selecting;
+  - click an active force's row in the Force Manager;
+  - drag in the ViewPort to draw a circle. Every entity whose center is inside is added.
+    In 3D the circle selects through the full depth.
+- **Load Scene...** lists scene files, tagged FULL or PARTIAL.
+  - A full scene replaces the current one, including its bounds and 2D/3D mode.
+  - A partial scene merges into the current one at its saved positions. Entities outside
+    the current bounds are skipped, clashing IDs get new ones, and a force that allows
+    only one instance replaces the existing force of that type.
+  - The simulation is paused after any load.
+
 # Framework
 The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
 - `physics_sim/simulation/simulator.py` - `Simulator` (a `kivy.app.App`) owns the
@@ -55,12 +75,14 @@ All numeric values are displayed with two decimal places.
 |-------|--------|
 | Left click (Add Mode ON) | Place the entity configured in the Entity Editor |
 | Left click (paused) | Select an entity and load it into the Entity Editor |
+| Left click (selecting a scene) | Toggle the entity under the pointer |
+| Left drag (selecting a scene) | Draw a circle that adds the entities inside it |
 | `A` | Toggle Add Mode |
 | `Tab` | Cycle entity type (Add Mode) |
 | `G` | Toggle grid |
 | `F` | Toggle force vectors |
 | `Space` | Pause / resume |
-| `Esc` | Leave Add Mode, otherwise quit |
+| `Esc` | Close a scene dialog, leave scene selection, or leave Add Mode; otherwise quit |
 
 Shortcuts are ignored while a text field has keyboard focus. Pressing `Enter` in an
 Entity Editor field (edit mode) or a force parameter field saves the changes.

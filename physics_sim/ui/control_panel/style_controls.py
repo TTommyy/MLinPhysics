@@ -1,14 +1,9 @@
 from collections.abc import Callable
+from dataclasses import fields
 
 from physics_sim.scene.trail_choice import TRAILS_OFF
+from physics_sim.textures import EntityTextures
 from physics_sim.ui.widgets import FlatButton, TextLabel, hbox, on_off_color, vbox
-
-_TEXTURE_LABELS = {
-    "ball": "Ball",
-    "rotating_ball": "Rotating ball",
-    "circle": "Circle",
-    "rectangle": "Rectangle",
-}
 
 
 class StyleControls:
@@ -34,7 +29,8 @@ class StyleControls:
             part: self._button("on_style_change", part) for part in ("grid", "forces", "trails")
         }
         self.texture_buttons = {
-            kind: self._button("on_texture_change", kind) for kind in _TEXTURE_LABELS
+            field.name: self._button("on_texture_change", field.name)
+            for field in fields(EntityTextures)
         }
 
         self._add_row(self.grid_button, self.style_buttons["grid"])
@@ -42,9 +38,9 @@ class StyleControls:
         self._add_row(self.trails_button, self.style_buttons["trails"])
         self._add_row(self.entities_button, self.clear_trails_button)
         self.layout.add_widget(TextLabel("Textures", font_size=13, bold=True))
-        for kind, label in _TEXTURE_LABELS.items():
-            name = TextLabel(label, font_size=12, pos_hint={"center_y": 0.5})
-            self._add_row(name, self.texture_buttons[kind])
+        for kind, button in self.texture_buttons.items():
+            label = kind.replace("_", " ").capitalize()
+            self._add_row(TextLabel(label, font_size=12, pos_hint={"center_y": 0.5}), button)
 
         self.set_grid_enabled(True)
         self.set_forces_enabled(False)

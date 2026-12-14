@@ -11,7 +11,7 @@ from physics_sim.ui.control_panel import (
     StyleControls,
 )
 from physics_sim.ui.sections.base_section import BaseSection
-from physics_sim.ui.widgets import Panel, Tabs, TextLabel, VerticalScroll
+from physics_sim.ui.widgets import Panel, Tabs, TextLabel, VerticalScroll, vbox
 
 SPLIT_PCT = 0.5
 
@@ -62,10 +62,13 @@ class ControlPanelSection(BaseSection):
             orientation="vertical",
             size_hint_y=1 - SPLIT_PCT,
         )
-        self.editor_scroll = VerticalScroll(spacing=6, padding=[dp(10), dp(8)])
+        # Not scrolled with the values below
+        self.editor_header = vbox(spacing=6, padding=[dp(10), dp(8), dp(10), 0])
         self.editor_title = TextLabel("ENTITY EDITOR", font_size=17, bold=True)
-        self.editor_scroll.content.add_widget(self.editor_title)
-        self.editor_scroll.content.add_widget(self.placement_controls.get_layout())
+        self.editor_header.add_widget(self.editor_title)
+        self.editor_header.add_widget(self.placement_controls.get_layout())
+        self.editor_panel.add_widget(self.editor_header)
+        self.editor_scroll = VerticalScroll(spacing=6, padding=[dp(10), dp(8)])
         self.editor_scroll.content.add_widget(self.entity_editor.get_layout())
         self.editor_panel.add_widget(self.editor_scroll)
 
@@ -74,12 +77,13 @@ class ControlPanelSection(BaseSection):
 
     def show_scene_selection(self, active: bool) -> None:
         """Swap the Entity Editor for the scene selection controls, or back."""
-        content = self.editor_scroll.content
-        editor = [self.placement_controls.get_layout(), self.entity_editor.get_layout()]
-        selection = [self.scene_selection_panel.get_layout()]
-        content.clear_widgets(editor + selection)
-        for widget in selection if active else editor:
-            content.add_widget(widget)
+        placement = self.placement_controls.get_layout()
+        self.editor_header.remove_widget(placement)
+        if not active:
+            self.editor_header.add_widget(placement)
+        panel = self.scene_selection_panel if active else self.entity_editor
+        self.editor_scroll.content.clear_widgets()
+        self.editor_scroll.content.add_widget(panel.get_layout())
         self.editor_title.text = "SCENE SELECTION" if active else "ENTITY EDITOR"
 
     def update_status(

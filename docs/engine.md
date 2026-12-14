@@ -91,7 +91,7 @@ class WindForce(Force):
 ```
 
 - Add it to `get_supported_forces()` in `physics_sim/forces/__init__.py` to have it in the app
-  and in scene files.
+  and in scene files. The panels take any number of forces and scroll if needed.
 - For values that can be edited and saved, add `get_settable_parameters` and
   `update_parameters`. The Force Manager makes the fields from that.
 - `get_description` is one sentence for the Force Manager.
@@ -99,3 +99,10 @@ class WindForce(Force):
 - Constraints implement `apply_constraints` and return new positions instead.
 
 The engine doesn't change.
+
+# Adding an entity type
+The panels show every type in `get_supported_entity_types()`, with fields for what
+`get_default_parameters` and `get_settable_parameters` describe. The rest has to know each
+type: `EntityStore`, `entity_validation.py`, `Broadphase`, `CollisionSolver`, `DataExport` and
+`SceneIO` in the engine, `GROUP_COLUMNS` in `physics_sim/scene/model.py` for scene files, and
+`TexturedEntities` and `EntityTextures` for drawing it.

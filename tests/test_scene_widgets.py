@@ -131,11 +131,11 @@ def check_tabs_show_one_page_at_a_time():
 def check_placement_is_in_the_editor():
     section = ControlPanelSection()
     placement = section.placement_controls.get_layout()
-    content = section.editor_scroll.content
-    for _ in range(2):  # the order is the same after selecting a scene
-        assert content.children[::-1] == [section.editor_title, placement, section.entity_editor.get_layout()]
+    for _ in range(2):  # the same after selecting a scene
+        assert section.editor_header.children[::-1] == [section.editor_title, placement]
+        assert section.editor_scroll.content.children == [section.entity_editor.get_layout()]
         section.show_scene_selection(True)
-        assert placement not in content.children
+        assert section.editor_header.children == [section.editor_title]
         section.show_scene_selection(False)
 
 

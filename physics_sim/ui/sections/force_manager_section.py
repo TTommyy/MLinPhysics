@@ -80,9 +80,19 @@ class ForceManagerSection(BaseSection):
         left = BoxLayout(
             orientation="vertical", size_hint_x=0.38, spacing=dp(4), padding=[dp(8), dp(6)]
         )
-        self.title_label = TextLabel("FORCE MANAGER", font_size=16, bold=True)
-        left.add_widget(self.title_label)
-        self.list_scroll = VerticalScroll()
+        title = hbox(spacing=10, height=dp(22))
+        self.title_label = TextLabel(
+            "FORCE MANAGER", font_size=16, bold=True, size_hint_x=0.42, pos_hint={"center_y": 0.5}
+        )
+        # Also names active forces that are scrolled out of view
+        self.active_label = TextLabel(
+            font_size=12, size_hint_x=0.58, pos_hint={"center_y": 0.5}, shorten=True,
+            shorten_from="right", max_lines=1,
+        )  # fmt: skip
+        title.add_widget(self.title_label)
+        title.add_widget(self.active_label)
+        left.add_widget(title)
+        self.list_scroll = VerticalScroll(padding=[0, 0, dp(12), 0])  # room for the bar
         left.add_widget(self.list_scroll)
         self._list = GridLayout(cols=2, spacing=[dp(8), dp(5)], size_hint_y=None)
         self._list.bind(minimum_height=self._list.setter("height"))
@@ -128,6 +138,9 @@ class ForceManagerSection(BaseSection):
         return row
 
     def _refresh_list(self) -> None:
+        names = [_display_name(f) for f in self._force_types if f.get_name() in self._active_forces]
+        count = f" ({len(names)})" if len(names) > 2 else ""
+        self.active_label.text = f"On{count}: {', '.join(names)}" if names else "All off"
         for name, switch in self.switches.items():
             is_active = name in self._active_forces
             switch.text = "ON" if is_active else "OFF"

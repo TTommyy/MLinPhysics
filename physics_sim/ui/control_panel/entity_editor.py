@@ -103,11 +103,9 @@ class EntityEditorPanel:
         return MOTION if name in _MOTION and "velocity" in self._parameters else BODY
 
     def _build_groups(self) -> None:
-        used = {self._group_of(name) for name in self._parameters}
-        groups = [group for group in GROUPS if group in used]
         shown = self._shown_group()
         row = hbox(spacing=4)
-        for group in groups:
+        for group in self._used_groups():
             button = FlatButton(group, color=on_off_color(group == shown))
             button.bind(on_release=lambda _button, group=group: self._show_group(group))
             self.group_buttons[group] = button
@@ -116,8 +114,12 @@ class EntityEditorPanel:
 
     def _shown_group(self) -> str:
         """The chosen group, or the first one if this entity doesn't have it."""
-        has_it = any(self._group_of(name) == self.group for name in self._parameters)
-        return self.group if has_it else BODY
+        groups = self._used_groups()
+        return self.group if self.group in groups or not groups else groups[0]
+
+    def _used_groups(self) -> list[str]:
+        used = {self._group_of(name) for name in self._parameters}
+        return [group for group in GROUPS if group in used]
 
     def _show_group(self, group: str) -> None:
         self._close_fields()
@@ -125,7 +127,8 @@ class EntityEditorPanel:
         self._build()
 
     def _is_visible(self, name: str) -> bool:
-        if name in _NEEDS_ROTATION and not self._parameters["enable_rotation"]["default"]:
+        rotation = self._parameters.get("enable_rotation")
+        if name in _NEEDS_ROTATION and rotation is not None and not rotation["default"]:
             return False
         return self._group_of(name) == self._shown_group()
 

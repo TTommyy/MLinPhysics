@@ -53,7 +53,8 @@ Below the tabs, always visible:
 
 ![View](./image/force_manager.png)
 
-- `ON` and `OFF` switch a force.
+- `ON` and `OFF` switch a force. The line at the top names the ones that are on, also if the
+  list is long and they are scrolled out of view.
 - Click its name to see what it does and to change its values, also while it is off. It keeps
   them when you switch it. Switching 2D/3D and loading a full scene reset them.
 

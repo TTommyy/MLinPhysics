@@ -31,6 +31,11 @@ with its tabs.
 - What was typed also applies if the next click closes the field: another group, the viewport,
   RUNNING. Only `Delete` doesn't apply it.
 
+- **Any number of forces and types:** both lists scroll with the mouse wheel and keep their
+  place. Active forces are named above the list. Entity types are in rows of three, of which
+  two and a half are visible, and stay in place while the values below are scrolled.
+  Parameters the editor doesn't know are in Body.
+
 ## Parts
 
 - `ui/parameter_fields.py`: input fields for the parameters that `Force` and `Entity` describe.

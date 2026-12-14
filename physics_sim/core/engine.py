@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from .ball_states import BallStates
 from .entity import Entity
 from .force import Force
 from .scene_data import ImportReport, SceneData
@@ -115,6 +116,11 @@ class PhysicsEngine(ABC):
     @abstractmethod
     def get_render_data(self) -> list[dict]:
         """Get rendering data for all entities."""
+        pass
+
+    @abstractmethod
+    def get_ball_states(self) -> BallStates:
+        """Ids, positions and orientations of all balls, as copies in the same order."""
         pass
 
     @abstractmethod

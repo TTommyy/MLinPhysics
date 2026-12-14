@@ -1,4 +1,8 @@
+from itertools import compress
+
 import numpy as np
+
+from physics_sim.core import BallStates
 
 from .columns import to_python
 from .entity_store import EntityStore
@@ -55,6 +59,16 @@ class DataExport:
                 entry["color"] = circles["color"][i]
             render_data.append(entry)
         return render_data
+
+    def ball_states(self) -> BallStates:
+        store = self._store
+        n = store.count
+        is_ball = store.entity_types[:n] == EntityType.BALL
+        return BallStates(
+            ids=list(compress(store.ids, is_ball.tolist())),
+            positions=store.positions[:n][is_ball],
+            orientations=store.orientations[:n][is_ball],
+        )
 
     def inventory(self) -> list[dict]:
         store = self._store

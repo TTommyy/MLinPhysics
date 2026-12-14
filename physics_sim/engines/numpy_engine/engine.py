@@ -3,7 +3,7 @@ from typing import Any
 
 import numpy as np
 
-from physics_sim.core import Entity, Force, ImportReport, PhysicsEngine, SceneData
+from physics_sim.core import BallStates, Entity, Force, ImportReport, PhysicsEngine, SceneData
 from physics_sim.core.validation import is_bool_like
 
 from .boundaries import Boundaries
@@ -105,6 +105,9 @@ class NumpyPhysicsEngine(PhysicsEngine):
     # ------------------------------------------------------------------ reading
     def get_render_data(self) -> list[dict]:
         return self._export.render_data()
+
+    def get_ball_states(self) -> BallStates:
+        return self._export.ball_states()
 
     def get_inventory_data(self) -> list[dict]:
         return self._export.inventory()

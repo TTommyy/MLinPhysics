@@ -1,4 +1,5 @@
 __all__: list[str] = [
+    "BallStates",
     "Camera",
     "Entity",
     "EntityRenderer",
@@ -19,6 +20,7 @@ __all__: list[str] = [
     "lattice",
 ]
 
+from .ball_states import BallStates
 from .engine import PhysicsEngine
 from .entity import Entity, PhysicalEntity
 from .entity_renderer import EntityRenderer, TintAt

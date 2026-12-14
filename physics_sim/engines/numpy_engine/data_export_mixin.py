@@ -1,124 +1,118 @@
+import math
+
 import numpy as np
 
 from .types import EntityType
+
+TYPE_NAMES = {int(etype): etype.name for etype in EntityType}
+
+
+def to_python(values: np.ndarray) -> list:
+    """Convert a whole column at once: floats for 1D arrays, tuples for 2D ones."""
+    rows = values.tolist()
+    return list(map(tuple, rows)) if values.ndim == 2 else rows
 
 
 class DataExportMixin:
     _dimensions: int
 
     def get_render_data(self) -> list[dict]:
-        render_data: list[dict] = []
-        d = self._dimensions
-        is_3d = d == 3
+        n = self._n_entities
+        is_3d = self._dimensions == 3
+        balls = self._type_properties[EntityType.BALL]
+        rects = self._type_properties[EntityType.RECTANGLE_OBSTACLE]
+        circles = self._type_properties[EntityType.CIRCLE_OBSTACLE]
 
-        for i in range(self._n_entities):
-            entity_type = EntityType(self._entity_types[i])
-            base: dict = {
+        types = self._entity_types[:n].tolist()
+        positions = to_python(self._positions[:n])
+        ball_radii = balls["radius"][:n].tolist()
+        rotation_enabled = self._enable_rotation[:n].tolist()
+        orientations = to_python(self._orientations[:n])
+        angular_velocities = to_python(self._angular_velocities[:n])
+
+        render_data: list[dict] = []
+        for i, etype in enumerate(types):
+            entry: dict = {
                 "id": self._entity_ids[i],
-                "type": entity_type.name,
-                "position": tuple(float(x) for x in self._positions[i]),
+                "type": TYPE_NAMES[etype],
+                "position": positions[i],
             }
-            if entity_type == EntityType.BALL:
-                orient = (
-                    tuple(float(x) for x in self._orientations[i])
-                    if is_3d
-                    else float(self._orientations[i])
-                )
-                ang_vel = (
-                    tuple(float(x) for x in self._angular_velocities[i])
-                    if is_3d
-                    else float(self._angular_velocities[i])
-                )
-                base.update({
-                    "render_type": "sphere" if is_3d else "circle",
-                    "radius": float(
-                        self._type_properties[EntityType.BALL]["radius"][i]
-                    ),
-                    "color": self._type_properties[EntityType.BALL]["color"][i],
-                    "enable_rotation": bool(self._enable_rotation[i]),
-                    "orientation": orient,
-                    "angular_velocity": ang_vel,
-                })
-            elif entity_type == EntityType.RECTANGLE_OBSTACLE:
-                rect_data: dict = {
-                    "render_type": "box" if is_3d else "rectangle",
-                    "width": float(
-                        self._type_properties[EntityType.RECTANGLE_OBSTACLE]["width"][i]
-                    ),
-                    "height": float(
-                        self._type_properties[EntityType.RECTANGLE_OBSTACLE]["height"][
-                            i
-                        ]
-                    ),
-                    "color": self._type_properties[EntityType.RECTANGLE_OBSTACLE][
-                        "color"
-                    ][i],
-                }
+            if etype == EntityType.BALL:
+                entry["render_type"] = "sphere" if is_3d else "circle"
+                entry["radius"] = ball_radii[i]
+                entry["color"] = balls["color"][i]
+                entry["enable_rotation"] = rotation_enabled[i]
+                entry["orientation"] = orientations[i]
+                entry["angular_velocity"] = angular_velocities[i]
+            elif etype == EntityType.RECTANGLE_OBSTACLE:
+                entry["render_type"] = "box" if is_3d else "rectangle"
+                entry["width"] = float(rects["width"][i])
+                entry["height"] = float(rects["height"][i])
+                entry["color"] = rects["color"][i]
                 if is_3d:
-                    rect_data["depth"] = float(
-                        self._type_properties[EntityType.RECTANGLE_OBSTACLE]["depth"][i]
-                    )
-                base.update(rect_data)
-            elif entity_type == EntityType.CIRCLE_OBSTACLE:
-                base.update({
-                    "render_type": "sphere_static" if is_3d else "circle_static",
-                    "radius": float(
-                        self._type_properties[EntityType.CIRCLE_OBSTACLE]["radius"][i]
-                    ),
-                    "color": self._type_properties[EntityType.CIRCLE_OBSTACLE]["color"][
-                        i
-                    ],
-                })
-            render_data.append(base)
+                    entry["depth"] = float(rects["depth"][i])
+            elif etype == EntityType.CIRCLE_OBSTACLE:
+                entry["render_type"] = "sphere_static" if is_3d else "circle_static"
+                entry["radius"] = float(circles["radius"][i])
+                entry["color"] = circles["color"][i]
+            render_data.append(entry)
         return render_data
 
     def get_inventory_data(self) -> list[dict]:
+        rows = np.flatnonzero(self._dynamic_mask[: self._n_entities])
+        columns = zip(
+            rows.tolist(),
+            self._entity_types[rows].tolist(),
+            self._masses[rows].tolist(),
+            to_python(self._positions[rows]),
+            to_python(self._velocities[rows]),
+            np.linalg.norm(self._velocities[rows], axis=1).tolist(),
+            to_python(self._accelerations[rows]),
+            self._type_properties[EntityType.BALL]["radius"][rows].tolist(),
+            self._restitutions[rows].tolist(),
+            self._enable_rotation[rows].tolist(),
+            to_python(self._angular_velocities[rows]),
+            to_python(self._orientations[rows]),
+        )
         data: list[dict] = []
-        is_3d = self._dimensions == 3
-
-        for i in range(self._n_entities):
-            if not self._dynamic_mask[i]:
-                continue
-            entity_type = EntityType(self._entity_types[i])
+        for (
+            i, etype, mass, position, velocity, speed, acceleration,
+            radius, restitution, rotation_enabled, angular_velocity, orientation,
+        ) in columns:  # fmt: skip
             entry: dict = {
                 "id": self._entity_ids[i],
-                "type": entity_type.name,
-                "mass": float(self._masses[i]),
-                "position": tuple(float(x) for x in self._positions[i]),
-                "velocity": tuple(float(x) for x in self._velocities[i]),
-                "speed": float(np.linalg.norm(self._velocities[i])),
-                "acceleration": tuple(float(x) for x in self._accelerations[i]),
+                "type": TYPE_NAMES[etype],
+                "mass": mass,
+                "position": position,
+                "velocity": velocity,
+                "speed": speed,
+                "acceleration": acceleration,
                 "applied_forces": [
-                    {
-                        "name": name,
-                        "vector": tuple(float(x) for x in vec),
-                        "magnitude": float(np.linalg.norm(vec)),
-                    }
+                    _applied_force_entry(name, vec)
                     for name, vec in self._applied_forces[i]
                 ],
             }
-            if entity_type == EntityType.BALL:
-                entry["radius"] = float(
-                    self._type_properties[EntityType.BALL]["radius"][i]
-                )
-                entry["restitution"] = float(self._restitutions[i])
-                entry["enable_rotation"] = bool(self._enable_rotation[i])
-                entry["angular_velocity"] = (
-                    tuple(float(x) for x in self._angular_velocities[i])
-                    if is_3d
-                    else float(self._angular_velocities[i])
-                )
-                entry["orientation"] = (
-                    tuple(float(x) for x in self._orientations[i])
-                    if is_3d
-                    else float(self._orientations[i])
-                )
+            if etype == EntityType.BALL:
+                entry["radius"] = radius
+                entry["restitution"] = restitution
+                entry["enable_rotation"] = rotation_enabled
+                entry["angular_velocity"] = angular_velocity
+                entry["orientation"] = orientation
             data.append(entry)
         return data
 
     def get_entity_counts_by_type(self) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for i in range(self._n_entities):
-            name = EntityType(self._entity_types[i]).name
-            counts[name] = counts.get(name, 0) + 1
-        return counts
+        """Number of entities of each type, in the order the types first appear."""
+        types, first_rows, counts = np.unique(
+            self._entity_types[: self._n_entities], return_index=True, return_counts=True
+        )
+        order = np.argsort(first_rows)
+        return {
+            TYPE_NAMES[etype]: count
+            for etype, count in zip(types[order].tolist(), counts[order].tolist())
+        }
+
+
+def _applied_force_entry(name: str, vec: np.ndarray) -> dict:
+    vector = tuple(vec.tolist())
+    return {"name": name, "vector": vector, "magnitude": math.hypot(*vector)}

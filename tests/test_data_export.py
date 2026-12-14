@@ -289,3 +289,56 @@ def test_forces_render_data_wrong_width_raises_3d() -> None:
     engine = NumpyPhysicsEngine(bounds=(10.0, 10.0, 10.0))
     with pytest.raises(ValueError):
         engine.get_forces_render_data(np.array([[5.0, 5.0]]))
+
+
+def _assert_plain_python(value) -> None:
+    """Fail on NumPy scalars and arrays, which are slow to draw and can alias state."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            _assert_plain_python(item)
+        return
+    assert type(value) in (str, float, int, bool), type(value)
+
+
+@pytest.mark.parametrize("dims", [2, 3])
+def test_exports_keep_engine_order_with_mixed_types(dims: int) -> None:
+    """Removal moves the last entity into the gap, so the types end up interleaved."""
+    engine = NumpyPhysicsEngine(bounds=(20.0,) * dims)
+    depth = {"depth": 1.5} if dims == 3 else {}
+
+    def at(x: float) -> np.ndarray:
+        return np.array([x, 5.0, 6.0][:dims])
+
+    engine.add_entity(
+        RectangleObstacle(position=at(1.0), width=2.0, height=1.0, entity_id="r1", **depth)
+    )
+    for i in range(3):
+        engine.add_entity(
+            Ball(at(4.0 + 2 * i), at(0.5), radius=0.1 * (i + 1), mass=i + 1.0, entity_id=f"b{i}")
+        )
+    engine.add_entity(CircleObstacle(position=at(12.0), radius=0.7, entity_id="c1"))
+    engine.add_force(LinearGravityForce())
+    engine.step(1e-3)
+    engine.remove_entity("b0")
+
+    render = engine.get_render_data()
+    scene = engine.get_scene_inventory_data()
+    inventory = engine.get_inventory_data()
+    assert [d["id"] for d in render] == ["r1", "c1", "b1", "b2"]
+    assert [d["id"] for d in scene] == ["r1", "c1", "b1", "b2"]
+    assert [d["id"] for d in inventory] == ["b1", "b2"]
+    assert [d.get("radius") for d in render] == [None, 0.7, 0.2, pytest.approx(0.3)]
+    assert [d["mass"] for d in inventory] == [2.0, 3.0]
+    assert [d["applied_forces"][0]["magnitude"] for d in inventory] == pytest.approx(
+        [2 * 9.81, 3 * 9.81]
+    )
+    # Types are listed in the order they first appear in the engine.
+    assert list(engine.get_entity_counts_by_type().items()) == [
+        ("RECTANGLE_OBSTACLE", 1),
+        ("CIRCLE_OBSTACLE", 1),
+        ("BALL", 2),
+    ]
+    for exported in (render, scene, inventory, engine.get_entity_counts_by_type()):
+        _assert_plain_python(exported)

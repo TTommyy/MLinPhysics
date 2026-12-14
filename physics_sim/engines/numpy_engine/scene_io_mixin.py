@@ -12,6 +12,7 @@ from physics_sim.scene.forces import force_from_record, force_to_record
 from physics_sim.scene.model import ImportReport, SceneData
 from physics_sim.ui.utils import sanitize_color
 
+from .data_export_mixin import TYPE_NAMES, to_python
 from .types import EntityType
 
 _GROUP_TYPES = {
@@ -109,28 +110,33 @@ class SceneIOMixin:
 
     def get_scene_inventory_data(self) -> list[dict]:
         """Every entity, including obstacles, in engine order."""
+        n = self._n_entities
+        balls = self._type_properties[EntityType.BALL]
+        types = self._entity_types[:n].tolist()
+        positions = to_python(self._positions[:n])
+        velocities = to_python(self._velocities[:n])
+        masses = self._masses[:n].tolist()
+        ball_radii = balls["radius"][:n].tolist()
+
         data: list[dict] = []
-        for i in range(self._n_entities):
-            etype = EntityType(self._entity_types[i])
-            props = self._type_properties[etype]
+        for i, etype in enumerate(types):
             entry: dict = {
                 "id": self._entity_ids[i],
-                "type": etype.name,
-                "position": tuple(float(x) for x in self._positions[i]),
+                "type": TYPE_NAMES[etype],
+                "position": positions[i],
             }
             if etype == EntityType.BALL:
-                entry.update(
-                    mass=float(self._masses[i]),
-                    radius=float(props["radius"][i]),
-                    velocity=tuple(float(x) for x in self._velocities[i]),
-                )
+                entry["mass"] = masses[i]
+                entry["radius"] = ball_radii[i]
+                entry["velocity"] = velocities[i]
             elif etype == EntityType.RECTANGLE_OBSTACLE:
-                entry.update(
-                    width=float(props["width"][i]), height=float(props["height"][i])
-                )
+                props = self._type_properties[EntityType.RECTANGLE_OBSTACLE]
+                entry["width"] = float(props["width"][i])
+                entry["height"] = float(props["height"][i])
                 if self._dimensions == 3:
                     entry["depth"] = float(props["depth"][i])
             else:
+                props = self._type_properties[EntityType.CIRCLE_OBSTACLE]
                 entry["radius"] = float(props["radius"][i])
             data.append(entry)
         return data

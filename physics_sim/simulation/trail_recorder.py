@@ -19,6 +19,8 @@ class TrailRecorder(TrailHistory):
         self._finished: list[TrailBlock] = []
         self._current: TrailBlock | None = None  # positions has BLOCK_STEPS + 1 rows
         self._rows = 0  # used rows of the current block
+        self._source_ids: list[str] | None = None  # the list the current block was made from
+        self._forgotten = False  # whether forget() changed the ids of the current block
         self._step = 0
         self._revision = 0
         self._next_key = 0
@@ -51,6 +53,7 @@ class TrailRecorder(TrailHistory):
     def forget(self, ball_id: str) -> None:
         for block in (*self._finished, *([self._current] if self._current else [])):
             block.ids[:] = ["" if i == ball_id else i for i in block.ids]
+        self._forgotten = True
         self._revision += 1
 
     def clear(self) -> None:
@@ -67,7 +70,7 @@ class TrailRecorder(TrailHistory):
         return (
             block is not None
             and self._rows <= BLOCK_STEPS
-            and block.ids == ids
+            and ((ids is self._source_ids and not self._forgotten) or block.ids == ids)
             and np.array_equal(block.positions[self._rows - 1], start)
         )
 
@@ -78,6 +81,8 @@ class TrailRecorder(TrailHistory):
         self._current = TrailBlock(self._next_key, self._step, list(ids), positions)
         self._next_key += 1
         self._rows = 1
+        self._source_ids = ids
+        self._forgotten = False
         self._drop_oldest()
 
     def _end_block(self) -> None:

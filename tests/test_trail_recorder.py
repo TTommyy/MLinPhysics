@@ -256,3 +256,15 @@ def test_a_block_keeps_its_key_when_it_is_cut():
     assert cut.key == growing.key and cut.first_step == growing.first_step
     assert newest.key > cut.key
     assert cut.positions.base is None
+
+
+def test_forget_does_not_change_the_states_it_was_given():
+    engine, recorder = make_engine(2, balls=2), TrailRecorder(BIG)
+    before = engine.get_ball_states()
+    engine.step(DT)
+    recorder.record(before, engine.get_ball_states())
+    recorder.forget("b0")
+    assert before.ids == ["b0", "b1"]
+    assert engine.get_ball_states().ids == ["b0", "b1"]
+    run(engine, recorder, 3)
+    assert recorder.blocks()[-1].ids == ["b0", "b1"]

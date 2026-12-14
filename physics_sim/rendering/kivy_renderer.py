@@ -1,5 +1,7 @@
 import time
 from collections.abc import Callable
+from dataclasses import replace
+from functools import cache
 
 from kivy.base import EventLoop
 
@@ -18,8 +20,10 @@ from .shared.text import TextTextureCache
 from .trails import get_supported_trails
 
 
-def _by_name(classes: list[type], name: str) -> type:
-    return {cls.get_name(): cls for cls in classes}[name]
+def _styles(classes: list[type], *args) -> Callable[[str], object]:
+    """Gives the part with a name. It is created when it is first needed, and then kept."""
+    by_name = {cls.get_name(): cls for cls in classes}
+    return cache(lambda name: by_name[name](*args))
 
 
 class KivyRenderer(Renderer):
@@ -37,17 +41,19 @@ class KivyRenderer(Renderer):
         view = view or ViewStyles()
         self.layers = Layers()
         text = TextTextureCache()
-        # All of them, because the style can be switched while running
-        self._trail_styles = {
-            cls.get_name(): cls(self.layers, trails or TrailSettings())
-            for cls in get_supported_trails()
-        }
+        self._textures = textures or EntityTextures()
+        self._textured = TexturedEntities(self.layers, self._textures)
+        self._grid_style = _styles(get_supported_grids(), self.layers, text)
+        self._force_style = _styles(get_supported_force_renderers(), self.layers, text)
+        self._trail_style = _styles(
+            get_supported_trails(), self.layers, trails or TrailSettings()
+        )
         super().__init__(
             viewport,
-            grid=_by_name(get_supported_grids(), view.grid)(self.layers, text),
-            forces=_by_name(get_supported_force_renderers(), view.forces)(self.layers, text),
-            trails=self._trail_styles[view.trails],
-            entities=TexturedEntities(self.layers, textures or EntityTextures()),
+            grid=self._grid_style(view.grid),
+            forces=self._force_style(view.forces),
+            trails=self._trail_style(view.trails),
+            entities=self._textured,
             clock=clock,
         )
         self._background = Background(self.layers)
@@ -66,8 +72,19 @@ class KivyRenderer(Renderer):
         super().set_bounds(bounds)
         self._draw_surroundings()
 
+    # ------------------------------------------------------------------ styles
+    def set_grid_style(self, name: str) -> None:
+        self.set_grid(self._grid_style(name))
+
+    def set_force_style(self, name: str) -> None:
+        self.set_forces(self._force_style(name))
+
     def set_trail_style(self, name: str) -> None:
-        self.set_trails(self._trail_styles[name])
+        self.set_trails(self._trail_style(name))
+
+    def set_texture(self, kind: str, style: str) -> None:
+        self._textures = replace(self._textures, **{kind: style})
+        self._textured.set_textures(self._textures)
 
     # ------------------------------------------------------------------ selecting
     def set_selecting(self, active: bool) -> None:

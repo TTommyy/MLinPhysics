@@ -83,14 +83,37 @@ class Renderer(ABC):
         self.clear()
         self.viewport.set_bounds(bounds)
 
+    # ------------------------------------------------------------------ styles
+    def set_grid(self, grid: GridRenderer) -> None:
+        """Draw the grid with this renderer from now on."""
+        self.grid.clear()
+        self.grid = grid
+
+    def set_forces(self, forces: ForceRenderer) -> None:
+        """Draw the force field with this renderer from now on."""
+        self.forces.clear()
+        self.forces = forces
+
     def set_trails(self, trails: TrailRenderer) -> None:
         """Draw trails with this renderer from now on."""
         self.trails.clear()
         self.trails = trails
 
     @abstractmethod
+    def set_grid_style(self, name: str) -> None:
+        """Draw the grid in another style from now on."""
+
+    @abstractmethod
+    def set_force_style(self, name: str) -> None:
+        """Draw the force field in another style from now on."""
+
+    @abstractmethod
     def set_trail_style(self, name: str) -> None:
         """Draw trails in another style from now on."""
+
+    @abstractmethod
+    def set_texture(self, kind: str, style: str) -> None:
+        """Draw one kind of entity, a field of ``EntityTextures``, with another texture."""
 
     # ------------------------------------------------------------------ switches
     def toggle_grid(self) -> None:

@@ -216,6 +216,9 @@ class EntityMesh:
         )
         self.instructions = self._mesh.instructions
 
+    def set_textures(self, textures: EntityTextures) -> None:
+        self._mesh.set_texture(_build_atlas(textures))
+
     def draw(self, quads: np.ndarray) -> None:
         """Show exactly these quads, later ones on top."""
         self._mesh.draw(quads)

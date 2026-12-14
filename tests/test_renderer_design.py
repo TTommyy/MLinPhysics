@@ -90,7 +90,16 @@ class FakeEntities(EntityRenderer):
 
 
 class FakeRenderer(Renderer):
+    def set_grid_style(self, name):
+        pass
+
+    def set_force_style(self, name):
+        pass
+
     def set_trail_style(self, name):
+        pass
+
+    def set_texture(self, kind, style):
         pass
 
     def set_selecting(self, active):
@@ -131,6 +140,15 @@ def test_no_trails_clears_them():
     renderer.render_frame([], _gravity)
     assert CALLS[2] == ("clear trails",)
     assert not any(call[0] == "trails" for call in CALLS)
+
+
+def test_set_grid_and_set_forces_clear_the_old_one():
+    renderer = _renderer()
+    grid, forces = FakeGrid(), TintingForces()
+    renderer.set_grid(grid)
+    renderer.set_forces(forces)
+    assert CALLS == [("clear grid",), ("clear forces",)]
+    assert renderer.grid is grid and renderer.forces is forces
 
 
 def test_set_trails_clears_the_old_one():

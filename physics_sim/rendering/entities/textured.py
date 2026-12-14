@@ -114,6 +114,9 @@ class TexturedEntities(EntityRenderer):
         self._mesh = EntityMesh(textures)
         layers.entities.add(self._mesh.instructions)
 
+    def set_textures(self, textures: EntityTextures) -> None:
+        self._mesh.set_textures(textures)
+
     def clear(self) -> None:
         self._mesh.draw(new_quads(0, DISC))
 

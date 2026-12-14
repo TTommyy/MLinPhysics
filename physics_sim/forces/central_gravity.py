@@ -12,9 +12,19 @@ from physics_sim.core.validation import (
     validate_vector,
 )
 
-# Distance over which the pull is softened, in meters. Without it, the pull grows without
-# limit towards the center, and a ball that comes close in one step is flung out.
-SOFTENING = 0.1
+# The pull is G*M*m/r^2, softened over this distance in meters: r^2 becomes r^2 + SOFTENING^2.
+#
+# Without softening, the pull grows without limit towards the center. A step takes 1/60 s, so
+# a ball that comes close gets that huge pull for a whole step, although it would really pass
+# the center in a fraction of it. It is flung out with energy from nowhere, and with many
+# balls the speeds run away until the numbers overflow.
+#
+# 0.3 m is a compromise. With 0.1 m, balls still gain a lot of energy around a heavy center
+# (7 times the right speed with a mass of 50). More than 0.3 m changes orbits further out:
+# they are no longer closed ellipses, but turn a little with every lap.
+#
+# The potential energy has to be softened the same way, or total energy isn't conserved.
+SOFTENING = 0.3
 
 
 class CentralGravityForce(Force):

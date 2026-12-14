@@ -73,7 +73,7 @@ Formula: **F = G * M * m * d / (r² + ε²)^(3/2)**
 - **M**: Mass of the center (kg)
 - **m**: Ball mass (kg)
 - **d**: Vector from the ball to the center (m), and **r** its length
-- **ε**: Softening, 0.1 m
+- **ε**: Softening, 0.3 m
 
 ## Parameters
 
@@ -83,9 +83,10 @@ Formula: **F = G * M * m * d / (r² + ε²)^(3/2)**
 
 ## Behavior
 
-- From a few tenths of a meter on, this is the usual G * M * m / r², and orbits are ellipses
-- Closer than that, the pull gets weaker again and is zero at the center. Without softening it
-  would grow without limit, and a ball that comes very close would be flung out
+- Far from the center, this is the usual G * M * m / r². The difference is 3% at 2 m and 12% at
+  1 m, so orbits are ellipses that turn a little with every lap
+- Very close, the pull gets weaker again and is zero at the center. Without softening it would
+  grow without limit, and a ball that comes close would be flung out
 
 ## Potential Energy
 

@@ -33,7 +33,7 @@ RTOL = 1e-9
 ATOL = 1e-12
 
 CENTER = np.array([5.0, 5.0, 5.0])
-SOFTENING = 0.1
+SOFTENING = 0.3
 
 
 def _state_of(engine: NumpyPhysicsEngine, entity_id: str) -> dict:
@@ -93,19 +93,19 @@ def test_central_gravity_magnitude_falls_off_with_inverse_square() -> None:
     engine.add_force(
         CentralGravityForce(center=CENTER, center_mass=2.0, gravitational_constant=1.0)
     )
-    # Same mass, distances r=1 and r=2 from the center (separated enough that
+    # Same mass, distances r=2 and r=4 from the center (separated enough that
     # the balls never touch each other: radius 0.3 -> collision distance 0.6).
-    engine.add_entity(_make_ball("near", position=(6.0, 5.0, 5.0)))
-    engine.add_entity(_make_ball("far", position=(7.0, 5.0, 5.0)))
+    engine.add_entity(_make_ball("near", position=(7.0, 5.0, 5.0)))
+    engine.add_entity(_make_ball("far", position=(9.0, 5.0, 5.0)))
 
     engine.step(DT)
 
     near = _state_of(engine, "near")
     far = _state_of(engine, "far")
 
-    # Both point straight at the center (-x). Softening takes 1.5% at r=1.
-    near_pull = 2.0 / (1.0 + SOFTENING**2) ** 1.5
-    far_pull = 2.0 * 2.0 / (4.0 + SOFTENING**2) ** 1.5
+    # Both point straight at the center (-x). Softening takes 3% at r=2.
+    near_pull = 2.0 * 2.0 / (4.0 + SOFTENING**2) ** 1.5
+    far_pull = 2.0 * 4.0 / (16.0 + SOFTENING**2) ** 1.5
     assert len(near["applied_forces"]) == 1
     assert len(far["applied_forces"]) == 1
     np.testing.assert_allclose(
@@ -117,7 +117,7 @@ def test_central_gravity_magnitude_falls_off_with_inverse_square() -> None:
     np.testing.assert_allclose(
         near["applied_forces"][0]["magnitude"] / far["applied_forces"][0]["magnitude"],
         4.0,
-        rtol=0.02,
+        rtol=0.03,
     )
 
 
@@ -176,7 +176,7 @@ def test_total_energy_stays_the_same_over_an_eccentric_orbit() -> None:
     np.testing.assert_allclose(totals, start, rtol=0.05)
 
 
-@pytest.mark.parametrize("center_mass, limit", [(2.0, 1.5), (50.0, 10.0)])
+@pytest.mark.parametrize("center_mass, limit", [(2.0, 1.5), (50.0, 1.5)])
 def test_falling_through_the_center_does_not_fling_a_ball_out(
     center_mass: float, limit: float
 ) -> None:
@@ -190,7 +190,7 @@ def test_falling_through_the_center_does_not_fling_a_ball_out(
         speeds.append(_state_of(engine, "diver")["speed"])
 
     # With infinitely small steps, a ball from far away would have this speed at the center.
-    # Steps of 1/60 s are long compared to a pass, so it gains some, more with a heavy center.
+    # Steps of 1/60 s aren't, so it may gain a little.
     exact = np.sqrt(2.0 * center_mass / SOFTENING)
     assert max(speeds) < limit * exact
 

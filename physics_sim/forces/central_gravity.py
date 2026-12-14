@@ -209,8 +209,9 @@ def _compute_central_gravity_force(
         if r2 < 1e-10:
             r2 = 1e-10
         magnitude = G * center_mass * masses[i] / r2
+        r = np.sqrt(r2)
         for k in range(d):
-            result[i, k] = (center[k] - positions[i, k]) * magnitude
+            result[i, k] = (center[k] - positions[i, k]) / r * magnitude
 
     return result
 

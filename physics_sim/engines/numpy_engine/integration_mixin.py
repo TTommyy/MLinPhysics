@@ -6,14 +6,14 @@ from numba import jit
 from .types import EntityType
 
 
-@jit
+@jit(cache=True)
 def _reset_accelerations_kernel(
     accelerations: np.ndarray, dyn: np.ndarray, n: int
 ) -> None:
     accelerations[:n][dyn] = 0.0
 
 
-@jit
+@jit(cache=True)
 def _integrate_euler_kernel(
     positions: np.ndarray,
     velocities: np.ndarray,

@@ -177,7 +177,7 @@ class SpringTetherPBDForce(Force):
             return False
 
 
-@njit
+@njit(cache=True)
 def _compute_spring_tether_force(
     positions: np.ndarray,
     center: np.ndarray,
@@ -192,7 +192,7 @@ def _compute_spring_tether_force(
     return result
 
 
-@njit
+@njit(cache=True)
 def _apply_spring_tether_constraints(
     positions: np.ndarray,
     center: np.ndarray,

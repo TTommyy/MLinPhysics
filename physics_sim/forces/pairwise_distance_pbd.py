@@ -119,7 +119,7 @@ class PairwiseDistancePBDForce(Force):
             return False
 
 
-@njit
+@njit(cache=True)
 def _relax_pairwise_distance_positions(
     positions: np.ndarray,
     rest_length: float,

@@ -194,7 +194,7 @@ class ExplosionImpulseForce(Force):
             return False
 
 
-@njit
+@njit(cache=True)
 def _compute_explosion_impulse_force(
     positions: np.ndarray,
     center: np.ndarray,

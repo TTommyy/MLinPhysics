@@ -9,7 +9,7 @@ from physics_sim.core import Force
 from physics_sim.core.validation import SUPPORTED_DIMENSIONS, validate_vector
 
 
-@njit
+@njit(cache=True)
 def _compute_linear_gravity_force(
     masses: np.ndarray,
     acceleration: np.ndarray,
@@ -18,7 +18,7 @@ def _compute_linear_gravity_force(
     return acceleration * masses[:, np.newaxis]
 
 
-@njit
+@njit(cache=True)
 def _compute_linear_gravity_potential_energy(
     positions: np.ndarray,
     masses: np.ndarray,

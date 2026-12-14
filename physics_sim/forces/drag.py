@@ -13,7 +13,7 @@ from physics_sim.core.validation import (
 )
 
 
-@njit
+@njit(cache=True)
 def _compute_drag_linear(
     velocities: np.ndarray,
     speeds: np.ndarray,
@@ -33,7 +33,7 @@ def _compute_drag_linear(
     return result
 
 
-@njit
+@njit(cache=True)
 def _compute_drag_quadratic(
     velocities: np.ndarray,
     speeds: np.ndarray,

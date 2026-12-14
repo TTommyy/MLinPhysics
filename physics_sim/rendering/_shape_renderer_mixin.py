@@ -9,19 +9,37 @@ OUTLINE_COLOR = (0.0, 0.0, 0.0, 1.0)
 SELECTION_COLOR = (1.0, 0.85, 0.0, 1.0)
 
 
-def _rodrigues_rotate(vec: np.ndarray, rot_vec: np.ndarray) -> np.ndarray:
-    """Rotate 3D vector ``vec`` by rotation vector ``rot_vec``."""
-    angle = float(np.linalg.norm(rot_vec))
-    if angle < 1e-8:
-        return vec
-    k = rot_vec / angle
-    cos_a = math.cos(angle)
-    sin_a = math.sin(angle)
-    return (
-        vec * cos_a
-        + np.cross(k, vec) * sin_a
-        + k * float(np.dot(k, vec)) * (1.0 - cos_a)
+RING_SEGMENTS = 18
+_RING_ANGLES = np.linspace(0.0, 2.0 * math.pi, RING_SEGMENTS + 1)
+# Points around a unit circle in the ball's own XY plane, shape (points, 3)
+_RING_POINTS = np.column_stack(
+    [np.cos(_RING_ANGLES), np.sin(_RING_ANGLES), np.zeros_like(_RING_ANGLES)]
+)
+
+
+def _rotation_vector(orientation) -> tuple[float, float, float]:
+    if isinstance(orientation, (list, tuple, np.ndarray)) and len(orientation) == 3:
+        return tuple(orientation)
+    return (0.0, 0.0, float(orientation))
+
+
+def _ring_offsets(radii: np.ndarray, rot_vecs: np.ndarray) -> np.ndarray:
+    """Ring points relative to each ball's center, shape (balls, points, 3).
+
+    Rotates every ring by its ball's rotation vector using Rodrigues' formula.
+    """
+    angles = np.linalg.norm(rot_vecs, axis=1)
+    # Dividing by 1 for a zero rotation leaves a zero axis, so the ring stays put.
+    axes = (rot_vecs / np.where(angles > 0.0, angles, 1.0)[:, None])[:, None, :]
+    cos_a = np.cos(angles)[:, None, None]
+    sin_a = np.sin(angles)[:, None, None]
+    along_axis = np.sum(axes * _RING_POINTS, axis=2, keepdims=True)
+    rotated = (
+        _RING_POINTS * cos_a
+        + np.cross(axes, _RING_POINTS) * sin_a
+        + axes * along_axis * (1.0 - cos_a)
     )
+    return radii[:, None, None] * rotated
 
 
 class ShapeRendererMixin:
@@ -175,13 +193,33 @@ class ShapeRendererMixin:
                     group.add(Color(0.35, 0.37, 0.42, 0.28))
                     group.add(Line(points=[sh_x, sh_y, sx, sy], width=1.0))
 
+        rings = self._orientation_rings(depth_tagged)
+
         # Draw 3D bodies back-to-front
-        for _, sx, sy, fp, px, py, pz, data, kind in depth_tagged:
+        for i, (_, sx, sy, fp, px, py, pz, data, kind) in enumerate(depth_tagged):
             selected = data.get("id") in self.selected_entity_ids
             if kind in ("sphere", "circle"):
-                self._draw_sphere_3d(group, sx, sy, fp, px, py, pz, data, selected)
+                self._draw_sphere_3d(group, sx, sy, fp, data, selected, rings.get(i))
             else:
                 self._draw_box_3d(group, px, py, pz, data, selected)
+
+    def _orientation_rings(self, depth_tagged: list[tuple]) -> dict[int, list[float]]:
+        """Screen points of each rotating ball's ring, by index in ``depth_tagged``."""
+        indices = []
+        centers = []
+        radii = []
+        rot_vecs = []
+        for i, (_, _, _, _, px, py, pz, data, kind) in enumerate(depth_tagged):
+            if kind in ("sphere", "circle") and data.get("enable_rotation"):
+                indices.append(i)
+                centers.append((px, py, pz))
+                radii.append(float(data["radius"]))
+                rot_vecs.append(_rotation_vector(data.get("orientation", 0.0)))
+        if not indices:
+            return {}
+        offsets = _ring_offsets(np.array(radii), np.array(rot_vecs, dtype=np.float64))
+        screen = self.project_points_3d(np.array(centers)[:, None, :] + offsets)
+        return dict(zip(indices, screen.reshape(len(indices), -1).tolist()))
 
     def _draw_sphere_3d(
         self,
@@ -189,11 +227,9 @@ class ShapeRendererMixin:
         sx: float,
         sy: float,
         fp: float,
-        px: float,
-        py: float,
-        pz: float,
         data: dict,
         selected: bool,
+        ring_points: list[float] | None,
     ) -> None:
         r_phys = float(data["radius"])
         r_px = max(1.5, r_phys * self._scale_3d * fp)
@@ -220,29 +256,9 @@ class ShapeRendererMixin:
         )
 
         # Orientation meridian ring when rotation is enabled
-        if data.get("enable_rotation"):
-            orient = data.get("orientation", (0.0, 0.0, 0.0))
-            if isinstance(orient, (list, tuple, np.ndarray)) and len(orient) == 3:
-                rot_vec = np.asarray(orient, dtype=np.float64)
-            else:
-                rot_vec = np.array([0.0, 0.0, float(orient)], dtype=np.float64)
-            ring_pts: list[float] = []
-            segs = 18
-            for k in range(segs + 1):
-                ang = (2.0 * math.pi * k) / segs
-                local_pt = np.array(
-                    [r_phys * math.cos(ang), r_phys * math.sin(ang), 0.0],
-                    dtype=np.float64,
-                )
-                world_off = _rodrigues_rotate(local_pt, rot_vec)
-                rx, ry, _, _ = self.project_3d(
-                    px + float(world_off[0]),
-                    py + float(world_off[1]),
-                    pz + float(world_off[2]),
-                )
-                ring_pts.extend([rx, ry])
+        if ring_points is not None:
             group.add(Color(0.1, 0.1, 0.1, 0.65))
-            group.add(Line(points=ring_pts, width=1.1))
+            group.add(Line(points=ring_points, width=1.1))
 
         # Outline
         render_type = data.get("render_type")

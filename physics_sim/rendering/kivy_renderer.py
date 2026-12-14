@@ -217,6 +217,19 @@ class KivyRenderer(
         sy = self.region.center_y + yc * fp * self._scale_3d
         return sx, sy, zc, fp
 
+    def project_points_3d(self, points: np.ndarray) -> np.ndarray:
+        """Screen positions, shape (..., 2), of many 3D points, shape (..., 3)."""
+        rel = points - np.array(self._world_center())
+        depth = self._cam_dist + rel @ self._cam_w
+        scale = self._scale_3d * self._cam_dist / np.maximum(depth, 0.25 * self._cam_dist)
+        return np.stack(
+            [
+                self.region.center_x + (rel @ self._cam_u) * scale,
+                self.region.center_y + (rel @ self._cam_v) * scale,
+            ],
+            axis=-1,
+        )
+
     def screen_to_physics_3d(
         self, sx: float, sy: float, clamp_to_bounds: bool = True
     ) -> np.ndarray | None:

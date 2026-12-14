@@ -24,7 +24,7 @@ from physics_sim import (
     VortexForce,
     WireConstraintPBDForce,
 )
-from physics_sim.engines.numpy_engine import broadphase_mixin
+from physics_sim.engines.numpy_engine import broadphase
 
 
 # ==============================================================================
@@ -98,18 +98,12 @@ def test_step_invalid_dt_is_silent_bit_exact_noop(dims, bounds, bad_dt):
     )
     engine.add_entity(ball)
 
-    pos_before = engine._positions[:1].copy()
-    vel_before = engine._velocities[:1].copy()
-    orient_before = engine._orientations[:1].copy()
-    omega_before = engine._angular_velocities[:1].copy()
+    before = engine.get_inventory_data()
 
     # Must not raise
     engine.step(bad_dt)
 
-    assert np.array_equal(engine._positions[:1], pos_before)
-    assert np.array_equal(engine._velocities[:1], vel_before)
-    assert np.array_equal(engine._orientations[:1], orient_before)
-    assert np.array_equal(engine._angular_velocities[:1], omega_before)
+    assert engine.get_inventory_data() == before
 
 
 # ==============================================================================
@@ -318,7 +312,7 @@ def test_entity_editing_roundtrip_2d_and_3d():
     er2.color = (1, 2, 3)
     er2.friction_coefficient = 0.8
     assert eng2.update_entity_from_object(er2) is True
-    assert eng2._type_properties[eng2._entity_types[1]]["depth"][1] is None
+    assert eng2.get_entity_for_editing("rect2d").depth is None
 
     # Dimension mismatch on update must raise ValueError
     er2_bad = eng2.get_entity_for_editing("rect2d")
@@ -499,8 +493,11 @@ def test_ball_rotation_disabled_does_not_alter_computations():
         eng_default.step(1.0 / 60.0)
         eng_explicit.step(1.0 / 60.0)
 
-    assert np.array_equal(eng_default._positions[:2], eng_explicit._positions[:2])
-    assert np.array_equal(eng_default._velocities[:2], eng_explicit._velocities[:2])
+    for default, explicit in zip(
+        eng_default.get_inventory_data(), eng_explicit.get_inventory_data(), strict=True
+    ):
+        assert default["position"] == explicit["position"]
+        assert default["velocity"] == explicit["velocity"]
     assert eng_default.get_energies() == eng_explicit.get_energies()
 
 
@@ -712,7 +709,7 @@ def test_all_forces_and_pbd_constraints_in_3d():
 
     for _ in range(20):
         eng3.step(1.0 / 60.0)
-    assert np.all(np.isfinite(eng3._positions[:2]))
+    assert np.all(np.isfinite([e["position"] for e in eng3.get_render_data()]))
     assert np.isfinite(eng3.get_energies()["total"])
 
     # WireConstraintPBDForce in 3D keeps entity on sphere of radius R
@@ -864,19 +861,15 @@ def test_bvh_and_brute_force_produce_identical_state(dims: int, monkeypatch):
     dt = 1.0 / 60.0
     for _ in range(120):
         eng_bvh.step(dt)
-    monkeypatch.setattr(broadphase_mixin, "enumerate_overlapping_pairs", _every_pair)
+    monkeypatch.setattr(broadphase, "enumerate_overlapping_pairs", _every_pair)
     for _ in range(120):
         eng_brute.step(dt)
 
-    n = eng_bvh._n_entities
-    assert np.allclose(eng_bvh._positions[:n], eng_brute._positions[:n], atol=1e-12, rtol=1e-12)
-    assert np.allclose(eng_bvh._velocities[:n], eng_brute._velocities[:n], atol=1e-12, rtol=1e-12)
-    assert np.allclose(
-        eng_bvh._angular_velocities[:n], eng_brute._angular_velocities[:n], atol=1e-12, rtol=1e-12
-    )
-    assert np.allclose(
-        eng_bvh._orientations[:n], eng_brute._orientations[:n], atol=1e-12, rtol=1e-12
-    )
+    for with_bvh, brute in zip(
+        eng_bvh.get_inventory_data(), eng_brute.get_inventory_data(), strict=True
+    ):
+        for key in ("position", "velocity", "angular_velocity", "orientation"):
+            assert np.allclose(with_bvh[key], brute[key], atol=1e-12, rtol=1e-12)
     assert eng_bvh.get_render_data() == eng_brute.get_render_data()
 
 
@@ -999,7 +992,7 @@ def test_3d_array_growth_and_entity_removal_integrity():
             )
         )
 
-    assert eng3._n_entities == 29
+    assert len(eng3.get_render_data()) == 29
 
     # Remove several middle entities to exercise swap-with-last across all arrays
     eng3.remove_entity("ball_0")
@@ -1008,7 +1001,7 @@ def test_3d_array_growth_and_entity_removal_integrity():
     eng3.remove_entity("circ_0")
     eng3.remove_entity("nonexistent_id")
 
-    assert eng3._n_entities == 25
+    assert len(eng3.get_render_data()) == 25
 
     # Verify remaining entities preserved their exact properties
     b19 = eng3.get_entity_for_editing("ball_19")

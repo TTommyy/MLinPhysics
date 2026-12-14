@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from typing import Protocol
-
 import numpy as np
 from numba import njit
 
 from .bvh import build_lbvh, enumerate_overlapping_pairs
+from .entity_store import EntityStore
 from .types import EntityType
 
 
@@ -18,22 +17,18 @@ def _sort_pairs(pairs: np.ndarray) -> np.ndarray:
     return pairs[order].astype(np.int32, copy=False)
 
 
-class BroadphaseMixinAttrs(Protocol):
-    _dimensions: int
-    _n_entities: int
-    _positions: np.ndarray
-    _entity_types: np.ndarray
-    _dynamic_mask: np.ndarray
-    _type_properties: dict[EntityType, dict[str, np.ndarray | list]]
-    bounds: tuple[float, ...]
+class Broadphase:
+    """Finds entities that may touch, from their bounding boxes."""
 
+    def __init__(self, store: EntityStore):
+        self._store = store
 
-class BroadphaseMixin(BroadphaseMixinAttrs):
     def _compute_aabbs_for_colliders(
         self,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        n = self._n_entities
-        d = self._positions.shape[1]
+        store = self._store
+        n = store.count
+        d = store.positions.shape[1]
         if d not in (2, 3):
             raise ValueError("BVH broadphase supports 2D and 3D simulations only")
         if n == 0:
@@ -43,7 +38,7 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
                 np.empty((0,), dtype=np.int32),
             )
 
-        et = self._entity_types[:n]
+        et = store.entity_types[:n]
 
         is_ball = et == EntityType.BALL
         is_rect = et == EntityType.RECTANGLE_OBSTACLE
@@ -58,7 +53,7 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
                 np.empty((0,), dtype=np.int32),
             )
 
-        pos = self._positions[indices]
+        pos = store.positions[indices]
         aabb_min = np.empty_like(pos)
         aabb_max = np.empty_like(pos)
 
@@ -66,7 +61,7 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
             ball_local = np.where(is_ball[indices])[0]
             if len(ball_local):
                 ball_idx = indices[ball_local]
-                r = self._type_properties[EntityType.BALL]["radius"][ball_idx]
+                r = store.type_properties[EntityType.BALL]["radius"][ball_idx]
                 min_b, max_b = _compute_spherical_aabbs(pos[ball_local], r, d)
                 aabb_min[ball_local] = min_b
                 aabb_max[ball_local] = max_b
@@ -75,7 +70,7 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
             circ_local = np.where(is_circle[indices])[0]
             if len(circ_local):
                 circ_idx = indices[circ_local]
-                r = self._type_properties[EntityType.CIRCLE_OBSTACLE]["radius"][
+                r = store.type_properties[EntityType.CIRCLE_OBSTACLE]["radius"][
                     circ_idx
                 ]
                 min_c, max_c = _compute_spherical_aabbs(pos[circ_local], r, d)
@@ -86,14 +81,14 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
             rect_local = np.where(is_rect[indices])[0]
             if len(rect_local):
                 rect_idx = indices[rect_local]
-                w = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["width"][
+                w = store.type_properties[EntityType.RECTANGLE_OBSTACLE]["width"][
                     rect_idx
                 ]
-                h = self._type_properties[EntityType.RECTANGLE_OBSTACLE]["height"][
+                h = store.type_properties[EntityType.RECTANGLE_OBSTACLE]["height"][
                     rect_idx
                 ]
                 if d == 3:
-                    depth_list = self._type_properties[EntityType.RECTANGLE_OBSTACLE][
+                    depth_list = store.type_properties[EntityType.RECTANGLE_OBSTACLE][
                         "depth"
                     ]
                     depths = np.array(
@@ -108,7 +103,8 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
 
         return aabb_min, aabb_max, indices
 
-    def _build_bvh_and_pairs(self) -> dict[str, np.ndarray]:
+    def find_pairs(self, bounds: tuple[float, ...]) -> dict[str, np.ndarray]:
+        """Rows of entities that may touch, by the kinds of entities."""
         aabb_min, aabb_max, collider_indices = self._compute_aabbs_for_colliders()
         if aabb_min.shape[0] == 0:
             return {
@@ -119,7 +115,7 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
 
         d = aabb_min.shape[1]
         bounds_min = np.zeros((d,), dtype=np.float64)
-        bounds_max = np.asarray(self.bounds[:d], dtype=np.float64)
+        bounds_max = np.asarray(bounds[:d], dtype=np.float64)
 
         bvh, _ = build_lbvh(aabb_min, aabb_max, bounds_min, bounds_max)
         all_pairs = enumerate_overlapping_pairs(bvh)
@@ -135,8 +131,8 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
         b = collider_indices[all_pairs[:, 1]]
         engine_pairs = np.stack([a, b], axis=1).astype(np.int32)
 
-        et = self._entity_types
-        dyn = self._dynamic_mask
+        et = self._store.entity_types
+        dyn = self._store.dynamic_mask
 
         type_a = et[a]
         type_b = et[b]
@@ -149,7 +145,10 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
         if np.any(bb_mask):
             bb_raw = engine_pairs[bb_mask]
             bb_ordered = np.stack(
-                [np.minimum(bb_raw[:, 0], bb_raw[:, 1]), np.maximum(bb_raw[:, 0], bb_raw[:, 1])],
+                [
+                    np.minimum(bb_raw[:, 0], bb_raw[:, 1]),
+                    np.maximum(bb_raw[:, 0], bb_raw[:, 1]),
+                ],
                 axis=1,
             )
             ball_ball = _sort_pairs(bb_ordered)

@@ -11,5 +11,6 @@ uv run main.py
 - [UI](./docs/UI.md): the panels, scenes, mouse and keyboard
 - [Styles](./docs/styles.md): how the grid, forces and entities can look
 - [Rendering](./docs/rendering.md): how drawing is built, and how to add a style
+- [Physics engine](./docs/engine.md): how the simulation is computed, and how to add a force
 - [Forces](./docs/forces.md)
 - [Collisions](./docs/colision.md)

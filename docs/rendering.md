@@ -27,9 +27,8 @@ flowchart TD
 Rules that keep the parts independent:
 - **Parts don't know each other.** They get everything they need as arguments.
 - **All screen math is in `Viewport`.** Nothing else computes projections.
-- **No object uses another one's private attributes.** `tests/test_renderer_design.py`
-  fails if one does. The mixins of the physics engine still share private attributes with
-  each other.
+- **No object uses another one's private attributes.** `tests/test_private_attributes.py`
+  fails if one does.
 
 # A frame
 `Renderer.render_frame(entities, sample_forces)` draws everything, in this order:

@@ -54,7 +54,7 @@ def _engine_members_used(path: Path) -> set[str]:
 def test_app_only_uses_the_interface():
     used = set().union(*map(_engine_members_used, (PACKAGE / "simulation").glob("*.py")))
     assert "step" in used
-    assert used <= _public_members(PhysicsEngine) | set(vars(NumpyPhysicsEngine(BOUNDS[2])))
+    assert used <= _public_members(PhysicsEngine) | {"bounds", "forces", "friction_enabled"}
 
 
 def _imported_modules(path: Path) -> set[str]:

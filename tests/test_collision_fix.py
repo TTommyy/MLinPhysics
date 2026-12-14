@@ -7,10 +7,20 @@ import logging
 import numpy as np
 
 from physics_sim import Ball, DragForce, NumpyPhysicsEngine
+from physics_sim.engines.numpy_engine.broadphase import Broadphase
+from physics_sim.engines.numpy_engine.entity_store import EntityStore
 
 # Enable debug logging to see what's happening
 logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def find_pairs(engine):
+    """Pairs of entities in the engine that may touch."""
+    store = EntityStore(engine.dimensions)
+    for entity in engine.get_render_data():
+        store.add(engine.get_entity_for_editing(entity["id"]))
+    return Broadphase(store).find_pairs(engine.bounds)
 
 
 def test_bvh_structure():
@@ -97,7 +107,7 @@ def test_collision_detection():
     collision_found = False
 
     for i in range(100):
-        pairs = engine._build_bvh_and_pairs()
+        pairs = find_pairs(engine)
         if pairs["ball_ball"].shape[0] > 0:
             collision_found = True
             logger.info(f"✓ Collision detected at step {i}!")
@@ -139,7 +149,7 @@ def test_multiple_collisions():
     logger.info("Added 4 overlapping balls in a 2x2 grid")
 
     # Check BEFORE stepping (balls are overlapping initially)
-    pairs = engine._build_bvh_and_pairs()
+    pairs = find_pairs(engine)
 
     assert pairs["ball_ball"].shape[0] > 0, "No collisions detected in 2x2 grid"
 
@@ -176,7 +186,7 @@ def test_no_false_positives():
     logger.info("Added 2 balls far apart")
 
     engine.step(1.0 / 60.0)
-    pairs = engine._build_bvh_and_pairs()
+    pairs = find_pairs(engine)
 
     assert pairs["ball_ball"].shape[0] == 0, f"False positive detected: {pairs['ball_ball']}"
 
@@ -235,7 +245,7 @@ def test_mixed_entities():
     collision_found = False
 
     for i in range(200):
-        pairs = engine._build_bvh_and_pairs()
+        pairs = find_pairs(engine)
         if (
             pairs["ball_ball"].shape[0] > 0
             or pairs["ball_rect"].shape[0] > 0
@@ -286,6 +296,6 @@ def test_many_obstacles():
 
     logger.info("Added 10 obstacles + 1 ball (index stress test)")
 
-    pairs = engine._build_bvh_and_pairs()
+    pairs = find_pairs(engine)
 
     assert pairs["ball_rect"].shape[0] > 0, "No collision detected in stress test"

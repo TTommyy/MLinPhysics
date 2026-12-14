@@ -47,9 +47,10 @@ def test_simulation_runs_for_two_seconds_without_error() -> None:
     except Exception as exc:
         pytest.fail(f"simulation raised {type(exc).__name__} within {DURATION}s: {exc}")
 
-    n = engine._n_entities
+    entities = engine.get_render_data()
+    n = len(entities)
     assert n == N_BALLS, f"entity count changed during run: {N_BALLS} -> {n}"
-    positions = engine._positions[:n]
+    positions = np.array([entity["position"] for entity in entities])
     assert np.all(np.isfinite(positions)), (
         f"non-finite positions after {DURATION}s:\n{positions}"
     )

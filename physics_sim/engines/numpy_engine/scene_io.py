@@ -6,12 +6,13 @@ from datetime import datetime
 
 import numpy as np
 
-from physics_sim.core import Entity, Force, ImportReport, SceneData
+from physics_sim.core import Entity, Force, ImportReport, PhysicsEngine, SceneData
 from physics_sim.core.color import sanitize_color
 from physics_sim.entities import Ball, CircleObstacle, RectangleObstacle
 from physics_sim.scene.forces import force_from_record, force_to_record
 
-from .data_export_mixin import TYPE_NAMES, to_python
+from .entity_store import EntityStore
+from .entity_validation import validate_entity
 from .types import EntityType
 
 _GROUP_TYPES = {
@@ -21,9 +22,15 @@ _GROUP_TYPES = {
 }
 
 
-class SceneIOMixin:
+class SceneIO:
+    """Saves the engine as ``SceneData`` and loads it again."""
+
+    def __init__(self, engine: PhysicsEngine, store: EntityStore):
+        self._engine = engine
+        self._store = store
+
     # ------------------------------------------------------------------ export
-    def export_scene(
+    def export(
         self,
         *,
         entity_ids: Iterable[str] | None = None,
@@ -36,69 +43,71 @@ class SceneIOMixin:
         indices = self._scene_indices(entity_ids)
         return SceneData(
             kind=kind,
-            dimensions=self._dimensions,
-            bounds=tuple(float(b) for b in self.bounds),
+            dimensions=self._store.dimensions,
+            bounds=tuple(float(b) for b in self._engine.bounds),
             sim_time=float(sim_time),
-            friction_enabled=bool(self.friction_enabled),
+            friction_enabled=bool(self._engine.friction_enabled),
             saved_at=datetime.now().astimezone().isoformat(timespec="seconds"),
             author=author.strip(),
-            order=[self._entity_ids[i] for i in indices],
+            order=[self._store.ids[i] for i in indices],
             groups=self._scene_groups(indices),
             forces=[force_to_record(f) for f in self._scene_forces(forces)],
         )
 
     def _scene_indices(self, entity_ids: Iterable[str] | None) -> np.ndarray:
         if entity_ids is None:
-            return np.arange(self._n_entities)
+            return np.arange(self._store.count)
         indices = []
         for entity_id in set(entity_ids):
-            if entity_id not in self._id_to_index:
+            row = self._store.row_of(entity_id)
+            if row is None:
                 raise ValueError(f"Unknown entity id: {entity_id!r}")
-            indices.append(self._id_to_index[entity_id])
+            indices.append(row)
         return np.array(sorted(indices), dtype=np.int64)
 
     def _scene_forces(self, forces: Iterable[Force] | None) -> list[Force]:
         if forces is None:
-            return list(self.forces)
+            return list(self._engine.forces)
         wanted = {id(f): f for f in forces}
-        active = {id(f) for f in self.forces}
+        active = {id(f) for f in self._engine.forces}
         for key, force in wanted.items():
             if key not in active:
                 raise ValueError(f"Force isn't active in this engine: {force!r}")
-        return [f for f in self.forces if id(f) in wanted]
+        return [f for f in self._engine.forces if id(f) in wanted]
 
     def _scene_groups(self, indices: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
+        store = self._store
         groups: dict[str, dict[str, np.ndarray]] = {}
         for group, etype in _GROUP_TYPES.items():
-            rows = indices[self._entity_types[indices] == etype]
+            rows = indices[store.entity_types[indices] == etype]
             if rows.size == 0:
                 continue
-            props = self._type_properties[etype]
+            props = store.type_properties[etype]
             columns: dict[str, np.ndarray] = {
-                "id": np.array([self._entity_ids[i] for i in rows], dtype=np.str_),
-                "position": self._positions[rows].copy(),
-                "friction": self._friction_coeffs[rows].copy(),
+                "id": np.array([store.ids[i] for i in rows], dtype=np.str_),
+                "position": store.positions[rows].copy(),
+                "friction": store.friction_coeffs[rows].copy(),
                 "color": np.array(
                     [sanitize_color(props["color"][i]) for i in rows], dtype=np.uint8
                 ),
             }
             if group == "ball":
                 columns.update(
-                    velocity=self._velocities[rows].copy(),
+                    velocity=store.velocities[rows].copy(),
                     radius=props["radius"][rows].copy(),
-                    mass=self._masses[rows].copy(),
-                    restitution=self._restitutions[rows].copy(),
-                    drag=self._drag_coeffs[rows].copy(),
-                    rotation_enabled=self._enable_rotation[rows].copy(),
-                    angular_velocity=self._angular_velocities[rows].copy(),
-                    orientation=self._orientations[rows].copy(),
+                    mass=store.masses[rows].copy(),
+                    restitution=store.restitutions[rows].copy(),
+                    drag=store.drag_coeffs[rows].copy(),
+                    rotation_enabled=store.enable_rotation[rows].copy(),
+                    angular_velocity=store.angular_velocities[rows].copy(),
+                    orientation=store.orientations[rows].copy(),
                 )
             elif group == "rect":
                 columns.update(
                     width=props["width"][rows].copy(),
                     height=props["height"][rows].copy(),
                 )
-                if self._dimensions == 3:
+                if store.dimensions == 3:
                     columns["depth"] = np.array(
                         [props["depth"][i] for i in rows], dtype=np.float64
                     )
@@ -107,105 +116,75 @@ class SceneIOMixin:
             groups[group] = columns
         return groups
 
-    def get_scene_inventory_data(self) -> list[dict]:
-        """Every entity, including obstacles, in engine order."""
-        n = self._n_entities
-        balls = self._type_properties[EntityType.BALL]
-        types = self._entity_types[:n].tolist()
-        positions = to_python(self._positions[:n])
-        velocities = to_python(self._velocities[:n])
-        masses = self._masses[:n].tolist()
-        ball_radii = balls["radius"][:n].tolist()
-
-        data: list[dict] = []
-        for i, etype in enumerate(types):
-            entry: dict = {
-                "id": self._entity_ids[i],
-                "type": TYPE_NAMES[etype],
-                "position": positions[i],
-            }
-            if etype == EntityType.BALL:
-                entry["mass"] = masses[i]
-                entry["radius"] = ball_radii[i]
-                entry["velocity"] = velocities[i]
-            elif etype == EntityType.RECTANGLE_OBSTACLE:
-                props = self._type_properties[EntityType.RECTANGLE_OBSTACLE]
-                entry["width"] = float(props["width"][i])
-                entry["height"] = float(props["height"][i])
-                if self._dimensions == 3:
-                    entry["depth"] = float(props["depth"][i])
-            else:
-                props = self._type_properties[EntityType.CIRCLE_OBSTACLE]
-                entry["radius"] = float(props["radius"][i])
-            data.append(entry)
-        return data
-
     # ------------------------------------------------------------------ import
-    def import_scene(self, scene: SceneData, mode: str) -> ImportReport:
+    def load(self, scene: SceneData, mode: str) -> ImportReport:
         """Load ``scene``. Everything is validated before the engine changes."""
         if mode == "replace":
-            return self._import_replace(scene)
+            return self._replace(scene)
         if mode == "merge":
-            return self._import_merge(scene)
+            return self._merge(scene)
         raise ValueError(f"Unsupported import mode: {mode!r}")
 
-    def _import_replace(self, scene: SceneData) -> ImportReport:
-        if tuple(scene.bounds) != tuple(self.bounds):
+    def _replace(self, scene: SceneData) -> ImportReport:
+        if tuple(scene.bounds) != tuple(self._engine.bounds):
             raise ValueError(
-                f"Scene bounds {scene.bounds} don't match engine bounds {self.bounds}"
+                f"Scene bounds {scene.bounds} don't match engine bounds {self._engine.bounds}"
             )
         entities = self._build_scene_entities(scene)
-        forces = [force_from_record(r, self._dimensions) for r in scene.forces]
-        self.clear()
-        self.clear_forces()
+        forces = [force_from_record(r, self._store.dimensions) for r in scene.forces]
+        self._engine.clear()
+        self._engine.clear_forces()
         for entity in entities:
-            self.add_entity(entity)
+            self._engine.add_entity(entity)
         for force in forces:
-            self.add_force(force)
+            self._engine.add_force(force)
         return ImportReport(
             added=len(entities), forces_added=[type(f).get_name() for f in forces]
         )
 
-    def _import_merge(self, scene: SceneData) -> ImportReport:
-        if scene.dimensions != self._dimensions:
+    def _merge(self, scene: SceneData) -> ImportReport:
+        store = self._store
+        if scene.dimensions != store.dimensions:
             raise ValueError(
                 f"Can't merge a {scene.dimensions}D scene into a "
-                f"{self._dimensions}D scene"
+                f"{store.dimensions}D scene"
             )
         report = ImportReport()
         entities = self._build_scene_entities(scene)
-        forces = [force_from_record(r, self._dimensions) for r in scene.forces]
+        forces = [force_from_record(r, store.dimensions) for r in scene.forces]
 
         kept = [e for e in entities if self._is_in_bounds(e.position)]
         report.skipped_out_of_bounds = len(entities) - len(kept)
-        taken = set(self._id_to_index) | {e.id for e in kept}
+        taken = set(store.ids[: store.count]) | {e.id for e in kept}
         used: set[str] = set()
         for entity in kept:
-            if entity.id in self._id_to_index or entity.id in used:
+            if store.row_of(entity.id) is not None or entity.id in used:
                 entity.id = _new_entity_id(taken)
                 taken.add(entity.id)
                 report.ids_reassigned += 1
             used.add(entity.id)
 
         for entity in kept:
-            self.add_entity(entity)
+            self._engine.add_entity(entity)
         report.added = len(kept)
 
         for force in forces:
             name = type(force).get_name()
-            active = next((f for f in self.forces if type(f) is type(force)), None)
+            active = next(
+                (f for f in self._engine.forces if type(f) is type(force)), None
+            )
             if force.is_unique() and active is not None:
-                self.replace_force(active, force)
+                self._engine.replace_force(active, force)
                 report.forces_replaced.append(name)
             else:
-                self.add_force(force)
+                self._engine.add_force(force)
                 report.forces_added.append(name)
         return report
 
     def _is_in_bounds(self, position: np.ndarray) -> bool:
         return all(
-            0.0 <= float(position[k]) <= float(self.bounds[k])
-            for k in range(self._dimensions)
+            0.0 <= float(position[k]) <= float(self._engine.bounds[k])
+            for k in range(self._store.dimensions)
         )
 
     def _build_scene_entities(self, scene: SceneData) -> list[Entity]:
@@ -221,7 +200,7 @@ class SceneIOMixin:
             entity = _BUILDERS[group](
                 scene.groups[group], row, entity_id, scene.dimensions
             )
-            self._validate_entity_for_engine(entity)
+            validate_entity(entity, self._store.dimensions)
             entities.append(entity)
         return entities
 
@@ -256,7 +235,9 @@ def _build_ball(columns, row: int, entity_id: str, dimensions: int) -> Ball:
     )
 
 
-def _build_rect(columns, row: int, entity_id: str, dimensions: int) -> RectangleObstacle:
+def _build_rect(
+    columns, row: int, entity_id: str, dimensions: int
+) -> RectangleObstacle:
     return RectangleObstacle(
         position=columns["position"][row].copy(),
         width=float(columns["width"][row]),

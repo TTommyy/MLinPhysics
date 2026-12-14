@@ -12,6 +12,10 @@ from physics_sim.core.validation import (
     validate_vector,
 )
 
+# Distance over which the pull is softened, in meters. Without it, the pull grows without
+# limit towards the center, and a ball that comes close in one step is flung out.
+SOFTENING = 0.1
+
 
 class CentralGravityForce(Force):
     def __init__(
@@ -202,16 +206,13 @@ def _compute_central_gravity_force(
     result = np.zeros_like(positions)
 
     for i in range(n):
-        r2 = 0.0
+        r2 = SOFTENING**2
         for k in range(d):
             diff = center[k] - positions[i, k]
             r2 += diff * diff
-        if r2 < 1e-10:
-            r2 = 1e-10
-        magnitude = G * center_mass * masses[i] / r2
-        r = np.sqrt(r2)
+        pull = G * center_mass * masses[i] / (r2 * np.sqrt(r2))
         for k in range(d):
-            result[i, k] = (center[k] - positions[i, k]) / r * magnitude
+            result[i, k] = (center[k] - positions[i, k]) * pull
 
     return result
 
@@ -229,12 +230,10 @@ def _compute_central_gravity_potential(
     energy = 0.0
 
     for i in range(n):
-        r2 = 0.0
+        r2 = SOFTENING**2
         for k in range(d):
             diff = center[k] - positions[i, k]
             r2 += diff * diff
-        safe_r2 = r2 if r2 >= 1e-10 else 1e-10
-        r = np.sqrt(safe_r2)
-        energy -= G * center_mass * masses[i] / r
+        energy -= G * center_mass * masses[i] / np.sqrt(r2)
 
     return energy

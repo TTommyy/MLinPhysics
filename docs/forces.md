@@ -61,3 +61,32 @@ Formula: **F_D = -(1/2) * ρ * v² * C_D * A * (v/|v|)**
 
 - Linear model: Higher speeds produce proportionally higher drag
 - Quadratic model: Drag force increases with square of velocity (dominates at high speeds)
+
+---
+
+# CentralGravity
+
+Pulls every ball towards one point, like a planet or a star does.
+
+Formula: **F = G * M * m * d / (r² + ε²)^(3/2)**
+- **G**: Gravitational constant
+- **M**: Mass of the center (kg)
+- **m**: Ball mass (kg)
+- **d**: Vector from the ball to the center (m), and **r** its length
+- **ε**: Softening, 0.1 m
+
+## Parameters
+
+- **Center [x, y]**: Where the balls are pulled to
+- **Center Mass**: Default 2 kg
+- **G**: Default 1
+
+## Behavior
+
+- From a few tenths of a meter on, this is the usual G * M * m / r², and orbits are ellipses
+- Closer than that, the pull gets weaker again and is zero at the center. Without softening it
+  would grow without limit, and a ball that comes very close would be flung out
+
+## Potential Energy
+
+PE = -G * M * m / √(r² + ε²)

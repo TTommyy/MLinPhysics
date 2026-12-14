@@ -5,6 +5,7 @@ from kivy.base import EventLoop
 
 from physics_sim.core import Renderer, Viewport
 from physics_sim.textures import EntityTextures
+from physics_sim.trail_settings import TrailSettings
 from physics_sim.view_styles import ViewStyles
 
 from .background import Background
@@ -14,6 +15,7 @@ from .grids import get_supported_grids
 from .layers import Layers
 from .selection_overlay import SelectionOverlay
 from .shared.text import TextTextureCache
+from .trails import get_supported_trails
 
 
 def _by_name(classes: list[type], name: str) -> type:
@@ -28,16 +30,23 @@ class KivyRenderer(Renderer):
         viewport: Viewport,
         textures: EntityTextures | None = None,
         view: ViewStyles | None = None,
+        trails: TrailSettings | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ):
         EventLoop.ensure_window()
         view = view or ViewStyles()
         self.layers = Layers()
         text = TextTextureCache()
+        # All of them, because the style can be switched while running
+        self._trail_styles = {
+            cls.get_name(): cls(self.layers, trails or TrailSettings())
+            for cls in get_supported_trails()
+        }
         super().__init__(
             viewport,
             grid=_by_name(get_supported_grids(), view.grid)(self.layers, text),
             forces=_by_name(get_supported_force_renderers(), view.forces)(self.layers, text),
+            trails=self._trail_styles[view.trails],
             entities=TexturedEntities(self.layers, textures or EntityTextures()),
             clock=clock,
         )
@@ -56,6 +65,9 @@ class KivyRenderer(Renderer):
     def set_bounds(self, bounds: tuple[float, ...]) -> None:
         super().set_bounds(bounds)
         self._draw_surroundings()
+
+    def set_trail_style(self, name: str) -> None:
+        self.set_trails(self._trail_styles[name])
 
     # ------------------------------------------------------------------ selecting
     def set_selecting(self, active: bool) -> None:

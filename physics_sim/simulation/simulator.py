@@ -77,6 +77,7 @@ class Simulator(App):
             bounds=engine.bounds,
             textures=config.textures,
             view=config.view,
+            trails=config.trails,
         )
         self.inventory_section = InventoryPanelSection(self.layout.inventory_panel)
         self.force_manager_section = ForceManagerSection(

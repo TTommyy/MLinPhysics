@@ -6,11 +6,13 @@ from .entity_renderer import EntityRenderer
 from .force_field import ForceField, ForceSampler
 from .force_renderer import ForceRenderer
 from .grid_renderer import GridRenderer
+from .trail_renderer import TrailRenderer
+from .trails import ShownTrails
 from .viewport import Viewport
 
 
 class Renderer(ABC):
-    """Draws the simulation with one renderer each for grid, forces and entities.
+    """Draws the simulation with one renderer each for grid, forces, trails and entities.
 
     The parts don't know each other. This class decides what each one gets, and when.
     """
@@ -20,12 +22,14 @@ class Renderer(ABC):
         viewport: Viewport,
         grid: GridRenderer,
         forces: ForceRenderer,
+        trails: TrailRenderer,
         entities: EntityRenderer,
         clock: Callable[[], float] = time.perf_counter,
     ):
         self.viewport = viewport
         self.grid = grid
         self.forces = forces
+        self.trails = trails
         self.entities = entities
         self.clock = clock
         self.show_grid = True
@@ -37,8 +41,13 @@ class Renderer(ABC):
         self._paused = False
 
     # ------------------------------------------------------------------ drawing
-    def render_frame(self, entities: list[dict], sample_forces: ForceSampler) -> None:
-        """Draw everything as it is now."""
+    def render_frame(
+        self,
+        entities: list[dict],
+        sample_forces: ForceSampler,
+        trails: ShownTrails | None = None,
+    ) -> None:
+        """Draw everything as it is now. Without ``trails``, none are shown."""
         if self.viewport.is_empty:
             return
         self.grid.render(self.viewport, self.show_grid)
@@ -47,6 +56,10 @@ class Renderer(ABC):
             self.forces.render(self.viewport, field, self.clock())
         else:
             self.forces.clear()
+        if trails is None:
+            self.trails.clear()
+        else:
+            self.trails.render(self.viewport, trails)
         # After the forces, whose tint has to be the one of this frame
         if self.show_entities or self.entities_needed:
             self.entities.render(
@@ -58,6 +71,7 @@ class Renderer(ABC):
     def clear(self) -> None:
         self.grid.clear()
         self.forces.clear()
+        self.trails.clear()
         self.entities.clear()
 
     def set_region(self, x: float, y: float, width: float, height: float) -> None:
@@ -68,6 +82,15 @@ class Renderer(ABC):
         """Show a simulation of another size or with other dimensions."""
         self.clear()
         self.viewport.set_bounds(bounds)
+
+    def set_trails(self, trails: TrailRenderer) -> None:
+        """Draw trails with this renderer from now on."""
+        self.trails.clear()
+        self.trails = trails
+
+    @abstractmethod
+    def set_trail_style(self, name: str) -> None:
+        """Draw trails in another style from now on."""
 
     # ------------------------------------------------------------------ switches
     def toggle_grid(self) -> None:

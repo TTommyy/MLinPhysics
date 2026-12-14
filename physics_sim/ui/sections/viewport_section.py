@@ -9,6 +9,7 @@ from physics_sim.core import ForceSampler, LayoutRegion, Viewport
 from physics_sim.rendering import KivyRenderer
 from physics_sim.scene.geometry import is_click
 from physics_sim.textures import EntityTextures
+from physics_sim.trail_settings import TrailSettings
 from physics_sim.ui.widgets import BackgroundMixin
 from physics_sim.view_styles import ViewStyles
 
@@ -43,6 +44,7 @@ class ViewportSection(StencilView):
         bounds: tuple[float, ...] = (20.0, 10.0),
         textures: EntityTextures | None = None,
         view: ViewStyles | None = None,
+        trails: TrailSettings | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -52,7 +54,9 @@ class ViewportSection(StencilView):
             self.size = (region.width, region.height)
 
         region = LayoutRegion(int(self.x), int(self.y), int(self.width), int(self.height))
-        self.renderer = KivyRenderer(Viewport(region, bounds), textures=textures, view=view)
+        self.renderer = KivyRenderer(
+            Viewport(region, bounds), textures=textures, view=view, trails=trails
+        )
         self.canvas.add(self.renderer.layers.root)
 
         self.on_click = None

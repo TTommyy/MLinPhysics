@@ -12,6 +12,7 @@ class Layers:
         self.field = self._add()
         self.markers = self._add()
         self.labels = self._add()
+        self.trails = self._add()
         self.entities = self._add()
         self.legend = self._add()
         self.selection = self._add()

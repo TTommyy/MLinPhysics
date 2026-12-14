@@ -79,6 +79,7 @@ class Simulator(App):
             config.sim_height,
             sim_depth=sim_depth,
             dimensions=init_dim,
+            textures=config.textures,
         )
         self.inventory_section = InventoryPanelSection(self.layout.inventory_panel)
         self.force_manager_section = ForceManagerSection(

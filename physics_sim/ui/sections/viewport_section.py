@@ -8,6 +8,7 @@ from kivy.uix.stencilview import StencilView
 from physics_sim.core import Force, LayoutRegion
 from physics_sim.rendering import KivyRenderer
 from physics_sim.scene.geometry import is_click
+from physics_sim.textures import EntityTextures
 from physics_sim.ui.widgets import BackgroundMixin
 
 MESSAGE_SECONDS = 4.0
@@ -42,6 +43,7 @@ class ViewportSection(StencilView):
         sim_height: float = 10.0,
         sim_depth: float | None = None,
         dimensions: int = 2,
+        textures: EntityTextures | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -58,6 +60,7 @@ class ViewportSection(StencilView):
             sim_height=sim_height,
             sim_depth=sim_depth,
             dimensions=dimensions,
+            textures=textures,
         )
         self.canvas.add(self.renderer.instructions)
 

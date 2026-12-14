@@ -26,17 +26,6 @@ class FakeTouch:
 
     def ungrab(self, widget):
         pass
-
-
-# Every drawing instruction inside ``group``, including nested groups
-def leaves(group):
-    from kivy.graphics import InstructionGroup
-
-    for item in group.children:
-        if isinstance(item, InstructionGroup):
-            yield from leaves(item)
-        else:
-            yield item
 """
 
 _RUNNER = r"""

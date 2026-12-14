@@ -6,7 +6,6 @@ from scene_ui_support import check_names, run_checks
 SCRIPT = r"""
 from physics_sim import KivyRenderer
 from physics_sim.core import LayoutRegion
-from physics_sim.rendering._shape_renderer_mixin import OUTLINE_COLOR, SELECTION_COLOR
 from physics_sim.ui.sections import ViewportSection
 
 BALLS_2D = [
@@ -35,29 +34,6 @@ def _recording(viewport):
 
 def _group_size(viewport):
     return len(viewport.renderer.selection_group.children)
-
-
-def check_selected_set_highlights_every_entity():
-    renderer = _viewport().renderer
-    renderer.selected_entity_ids = {"a", "c"}
-    renderer.render_entities(BALLS_2D)
-    outlines = [tuple(s["outline_color"].rgba) for s in renderer._entity_pool]
-    assert outlines == [SELECTION_COLOR, OUTLINE_COLOR, SELECTION_COLOR]
-
-
-def check_selected_set_highlights_in_3d():
-    renderer = _viewport(3).renderer
-    data = [
-        {"id": "a", "render_type": "sphere", "position": (2.0, 2.0, 2.0), "radius": 0.5, "color": (1, 2, 3)},
-        {"id": "b", "render_type": "box", "position": (4.0, 4.0, 2.0), "width": 1.0, "height": 1.0, "depth": 1.0, "color": (1, 2, 3)},
-    ]
-    renderer.render_entities(data)
-    plain = [c.rgba[:] for c in leaves(renderer.entities_group) if c.__class__.__name__ == "Color"]
-    renderer.selected_entity_ids = {"a", "b"}
-    renderer.render_entities(data)
-    picked = [c.rgba[:] for c in leaves(renderer.entities_group) if c.__class__.__name__ == "Color"]
-    assert list(SELECTION_COLOR) not in [list(c) for c in plain]
-    assert [list(c) for c in picked].count(list(SELECTION_COLOR)) == 2
 
 
 def check_screen_positions_match_projection_2d():

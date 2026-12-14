@@ -5,6 +5,7 @@ from kivy.base import EventLoop
 from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 
 from physics_sim.core import LayoutRegion, Renderer
+from physics_sim.textures import EntityTextures
 
 from ._forces_renderer_mixin import ForcesRendererMixin
 from ._grid_renderer_mixin import GridRendererMixin
@@ -35,6 +36,7 @@ class KivyRenderer(
         sim_height: float,
         sim_depth: float | None = None,
         dimensions: int = 2,
+        textures: EntityTextures | None = None,
     ):
         EventLoop.ensure_window()
         Renderer.__init__(
@@ -91,7 +93,7 @@ class KivyRenderer(
         self._sim_border_color = Color(*SIM_AREA_BORDER_COLOR)
         self._sim_border = Line(rectangle=(0, 0, 0, 0), width=1.2)
 
-        self._init_shape_renderer()
+        self._init_shape_renderer(textures or EntityTextures())
         self._init_grid_renderer()
         self._init_forces_renderer()
         self._rebuild_background_instructions()
@@ -430,7 +432,7 @@ class KivyRenderer(
         """Clear all dynamic drawing (grid, forces, entities)."""
         self.grid_group.clear()
         self.forces_group.clear()
-        self._reset_entity_pools()
+        self.clear_entities()
         self._grid_cache_key = None
         self._forces_cache_key = None
         self._grid_sample_points = None

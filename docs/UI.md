@@ -22,8 +22,8 @@ one. See [Styles](./styles.md) for pictures.
 - Forces and their style
 - Trails: the paths of `ALL` balls, or of the `CHOSEN` ones, and their style. See
   [Trails](#trails).
-- Entities: balls, obstacles and shadows. Hidden ones are still drawn in Add Mode and while
-  selecting a scene, and can still be clicked.
+- Entities: balls, obstacles and shadows. `OFF` hides them in every mode, also while adding or
+  selecting. Hidden ones can still be clicked.
 - Clear Trails: forgets the paths so far
 - Textures of each kind of entity
 

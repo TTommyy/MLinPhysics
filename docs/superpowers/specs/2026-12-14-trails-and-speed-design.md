@@ -89,9 +89,8 @@ Speed: 1x             *
 1/16 ─────●───── 16   *
 ```
 
-- **Entities OFF** hides balls, obstacles and shadows. They are drawn anyway in Add Mode and
-  while selecting a scene, because both need them. Clicking a hidden ball while paused still
-  loads it into the Entity Editor.
+- **Entities OFF** hides balls, obstacles and shadows in every mode. Clicking a hidden ball
+  still loads it into the Entity Editor.
 - **Choosing balls:** cards of balls in the Inventory, and the Entity Editor when it edits a
   ball, have a button `Trail: ON` or `Trail: OFF`.
   - Turning one on while Trails is OFF switches to CHOSEN, so the click has a visible effect.

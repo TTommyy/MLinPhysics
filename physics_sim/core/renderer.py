@@ -35,8 +35,6 @@ class Renderer(ABC):
         self.show_grid = True
         self.show_forces = False
         self.show_entities = True
-        # Set by the caller: draw the entities even when they are switched off
-        self.entities_needed = False
         self.selected_entity_ids: set[str] = set()
         self._paused = False
 
@@ -61,7 +59,7 @@ class Renderer(ABC):
         else:
             self.trails.render(self.viewport, trails)
         # After the forces, whose tint has to be the one of this frame
-        if self.show_entities or self.entities_needed:
+        if self.show_entities:
             self.entities.render(
                 self.viewport, entities, self.selected_entity_ids, self.forces.tint_at
             )

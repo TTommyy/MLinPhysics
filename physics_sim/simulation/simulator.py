@@ -433,7 +433,6 @@ class Simulator(App):
         else:
             renderer.selected_entity_ids = {selected} if selected else set()
 
-        renderer.entities_needed = self.add_mode or self.scene.is_editing
 
         render_data = self.engine.get_render_data()
         shown_step: float = self.trails.recorder.step

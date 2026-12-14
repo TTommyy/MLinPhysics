@@ -186,15 +186,6 @@ def test_hidden_entities_are_cleared():
     assert not any(call[0] == "entities" for call in CALLS)
 
 
-def test_needed_entities_are_drawn_anyway():
-    renderer = _renderer()
-    renderer.toggle_entities()
-    renderer.entities_needed = True
-    renderer.render_frame(["a"], _gravity)
-    assert ("entities", ["a"], set(), None) in CALLS
-    assert ("clear entities",) not in CALLS
-
-
 def test_nothing_is_drawn_without_room():
     _renderer(region=(0, 0, 0, 400)).render_frame([], _gravity)
     assert CALLS == []

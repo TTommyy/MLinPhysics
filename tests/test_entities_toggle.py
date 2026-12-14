@@ -1,40 +1,27 @@
-"""Hiding entities: the button, the E key, and when they are drawn anyway."""
+"""Hiding entities: the button, the E key, and every mode."""
 
 import pytest
 from scene_ui_support import check_names, run_checks
 
 SCRIPT = r"""
 import numpy as np
+from kivy.graphics import ClearBuffers, ClearColor, Fbo
 
 from physics_sim import Ball, NumpyPhysicsEngine, SimulationConfig, Simulator
 
 KEY_E, KEY_A, SPACE = 101, 97, 32
 
 
-def _sim():
+def _sim(dims=2):
     cfg = SimulationConfig(screen_width=900, screen_height=650, sim_width=12.0, sim_height=8.0, sim_depth=6.0)
-    sim = Simulator(cfg, NumpyPhysicsEngine(bounds=(12.0, 8.0)))
+    sim = Simulator(cfg, NumpyPhysicsEngine(bounds=(12.0, 8.0, 6.0)[:dims]))
     sim.setup()
-    sim.engine.add_entity(Ball(np.array([2.0, 3.0]), np.array([0.0, 0.0]), entity_id="a", radius=0.3))
+    sim.engine.add_entity(Ball(np.array([2.0, 3.0, 3.0])[:dims], np.zeros(dims), entity_id="a", radius=0.3))
     return sim
 
 
 def _key(sim, code):
     return sim._on_window_key_down(None, code, 0, "", [])
-
-
-def _is_drawn(sim):
-    parts = sim.viewport_section.renderer.entities
-    calls = []
-    original_render, original_clear = parts.render, parts.clear
-    parts.render = lambda *a, **k: calls.append("render")
-    parts.clear = lambda *a, **k: calls.append("clear")
-    try:
-        sim.on_draw()
-    finally:
-        parts.render, parts.clear = original_render, original_clear
-    assert len(calls) == 1, calls
-    return calls[0] == "render"
 
 
 def check_button_and_key():
@@ -50,20 +37,45 @@ def check_button_and_key():
     assert display.entities_button.text == "Entities: ON"
 
 
-def check_shown_while_adding_and_selecting():
-    sim = _sim()
-    _key(sim, KEY_E)
-    assert not _is_drawn(sim)
-    sim.control_section.placement_controls.set_add_mode(True)
-    sim.set_add_mode(True)
-    assert _is_drawn(sim)
-    sim.control_section.placement_controls.set_add_mode(False)
-    sim.set_add_mode(False)
-    assert not _is_drawn(sim)
-    sim.scene.enter_editor()
-    assert _is_drawn(sim)
-    sim.scene.exit_editor()
-    assert not _is_drawn(sim)
+def _entity_pixels(sim):
+    sim.on_draw()
+    layer = sim.viewport_section.renderer.layers.entities
+    fbo = Fbo(size=(1000, 700), with_stencilbuffer=True)
+    with fbo:
+        ClearColor(1, 1, 1, 1)
+        ClearBuffers()
+    fbo.add(layer)
+    fbo.draw()
+    pixels = np.frombuffer(fbo.pixels, dtype=np.uint8)
+    fbo.remove(layer)
+    return int((pixels != 255).sum())
+
+
+def check_off_means_off_in_every_mode():
+    modes = {
+        "running": lambda sim: None,
+        "paused": lambda sim: sim.pause(),
+        "adding": lambda sim: sim.control_section.placement_controls.type_buttons["Ball"].dispatch("on_release"),
+        "adding while paused": lambda sim: (sim.pause(), _key(sim, KEY_A)),
+        "selecting a scene": lambda sim: sim.scene.enter_editor(),
+    }
+    for dims in (2, 3):
+        for name, enter in modes.items():
+            sim = _sim(dims)
+            button = sim.control_section.style_controls.entities_button
+            enter(sim)
+            assert _entity_pixels(sim) > 0, (dims, name)
+            button.dispatch("on_release")
+            assert button.text == "Entities: OFF" and _entity_pixels(sim) == 0, (dims, name)
+            sim.on_update(1 / 60)
+            assert _entity_pixels(sim) == 0, (dims, name)
+            button.dispatch("on_release")
+            assert _entity_pixels(sim) > 0, (dims, name)
+            # Also if it was off before
+            sim = _sim(dims)
+            _key(sim, KEY_E)
+            enter(sim)
+            assert _entity_pixels(sim) == 0, (dims, name)
 
 
 def check_hidden_ball_can_be_clicked():

@@ -24,6 +24,7 @@ from physics_sim import (
     VortexForce,
     WireConstraintPBDForce,
 )
+from physics_sim.engines.numpy_engine import broadphase
 
 
 # ==============================================================================
@@ -97,18 +98,12 @@ def test_step_invalid_dt_is_silent_bit_exact_noop(dims, bounds, bad_dt):
     )
     engine.add_entity(ball)
 
-    pos_before = engine._positions[:1].copy()
-    vel_before = engine._velocities[:1].copy()
-    orient_before = engine._orientations[:1].copy()
-    omega_before = engine._angular_velocities[:1].copy()
+    before = engine.get_inventory_data()
 
     # Must not raise
     engine.step(bad_dt)
 
-    assert np.array_equal(engine._positions[:1], pos_before)
-    assert np.array_equal(engine._velocities[:1], vel_before)
-    assert np.array_equal(engine._orientations[:1], orient_before)
-    assert np.array_equal(engine._angular_velocities[:1], omega_before)
+    assert engine.get_inventory_data() == before
 
 
 # ==============================================================================
@@ -317,7 +312,7 @@ def test_entity_editing_roundtrip_2d_and_3d():
     er2.color = (1, 2, 3)
     er2.friction_coefficient = 0.8
     assert eng2.update_entity_from_object(er2) is True
-    assert eng2._type_properties[eng2._entity_types[1]]["depth"][1] is None
+    assert eng2.get_entity_for_editing("rect2d").depth is None
 
     # Dimension mismatch on update must raise ValueError
     er2_bad = eng2.get_entity_for_editing("rect2d")
@@ -498,14 +493,17 @@ def test_ball_rotation_disabled_does_not_alter_computations():
         eng_default.step(1.0 / 60.0)
         eng_explicit.step(1.0 / 60.0)
 
-    assert np.array_equal(eng_default._positions[:2], eng_explicit._positions[:2])
-    assert np.array_equal(eng_default._velocities[:2], eng_explicit._velocities[:2])
+    for default, explicit in zip(
+        eng_default.get_inventory_data(), eng_explicit.get_inventory_data(), strict=True
+    ):
+        assert default["position"] == explicit["position"]
+        assert default["velocity"] == explicit["velocity"]
     assert eng_default.get_energies() == eng_explicit.get_energies()
 
 
 def test_orientation_integration_and_boundary_invariance_2d_and_3d():
-    # 2D boundary hit must not alter angular_velocity
-    eng2 = NumpyPhysicsEngine(bounds=(5.0, 5.0))
+    # 2D boundary hit without friction must not alter angular_velocity
+    eng2 = NumpyPhysicsEngine(bounds=(5.0, 5.0), wall_friction=False)
     b2 = Ball(
         position=np.array([0.6, 2.5]),
         velocity=np.array([-10.0, 3.0]),
@@ -523,8 +521,8 @@ def test_orientation_integration_and_boundary_invariance_2d_and_3d():
     assert math.isclose(eb2.angular_velocity, 4.0)
     assert math.isclose(eb2.orientation, 1.0 + 4.0 * 10 * dt, rel_tol=1e-12)
 
-    # 3D boundary hits on all 3 axes must not alter angular_velocity
-    eng3 = NumpyPhysicsEngine(bounds=(4.0, 4.0, 4.0))
+    # 3D boundary hits without friction on all 3 axes must not alter angular_velocity
+    eng3 = NumpyPhysicsEngine(bounds=(4.0, 4.0, 4.0), wall_friction=False)
     omega3 = np.array([1.5, -2.5, 3.5], dtype=np.float64)
     orient0 = np.array([0.2, -0.4, 0.6], dtype=np.float64)
     b3 = Ball(
@@ -711,7 +709,7 @@ def test_all_forces_and_pbd_constraints_in_3d():
 
     for _ in range(20):
         eng3.step(1.0 / 60.0)
-    assert np.all(np.isfinite(eng3._positions[:2]))
+    assert np.all(np.isfinite([e["position"] for e in eng3.get_render_data()]))
     assert np.isfinite(eng3.get_energies()["total"])
 
     # WireConstraintPBDForce in 3D keeps entity on sphere of radius R
@@ -790,19 +788,25 @@ def test_force_dimension_mismatch_raises_at_step_and_render_data():
 
 
 # ==============================================================================
-# 8. BVH vs Non-BVH Exact State Equivalence (2D and 3D)
+# 8. BVH vs Brute-Force Pairs Exact State Equivalence (2D and 3D)
 # ==============================================================================
 
 
+def _every_pair(tree) -> np.ndarray:
+    """Brute-force stand-in for the BVH traversal: pair every collider with every other."""
+    n_leaves = int(np.sum(tree.leaf_index >= 0))
+    return np.column_stack(np.triu_indices(n_leaves, k=1)).astype(np.int32)
+
+
 @pytest.mark.parametrize("dims", [2, 3])
-def test_bvh_and_non_bvh_produce_identical_state(dims: int):
+def test_bvh_and_brute_force_produce_identical_state(dims: int, monkeypatch):
     rng = np.random.default_rng(12345 + dims)
     bounds = (12.0, 10.0) if dims == 2 else (12.0, 10.0, 9.0)
 
-    eng_bvh = NumpyPhysicsEngine(bounds=bounds, bvh=True)
-    eng_vec = NumpyPhysicsEngine(bounds=bounds, bvh=False)
+    eng_bvh = NumpyPhysicsEngine(bounds=bounds)
+    eng_brute = NumpyPhysicsEngine(bounds=bounds)
 
-    for eng in (eng_bvh, eng_vec):
+    for eng in (eng_bvh, eng_brute):
         eng.add_force(LinearGravityForce())
         eng.add_force(DragForce(linear=False))
         eng.add_force(VortexForce(center=np.array(bounds) * 0.5, strength=4.0))
@@ -810,7 +814,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
     # Add boxes and static spheres
     for idx in range(3):
         pos = np.array([3.0 + idx * 3.0, 4.0] + ([4.0] if dims == 3 else []))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 RectangleObstacle(
                     position=pos.copy(),
@@ -823,7 +827,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
             )
     for idx in range(2):
         pos = np.array([4.5 + idx * 3.0, 7.0] + ([6.0] if dims == 3 else []))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 CircleObstacle(
                     position=pos.copy(),
@@ -839,7 +843,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
         vel = rng.uniform(-6.0, 6.0, size=(dims,))
         rot = bool(idx % 2 == 0)
         omega = float(rng.uniform(-5, 5)) if dims == 2 else rng.uniform(-5, 5, size=(3,))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 Ball(
                     position=pos.copy(),
@@ -857,18 +861,16 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
     dt = 1.0 / 60.0
     for _ in range(120):
         eng_bvh.step(dt)
-        eng_vec.step(dt)
+    monkeypatch.setattr(broadphase, "enumerate_overlapping_pairs", _every_pair)
+    for _ in range(120):
+        eng_brute.step(dt)
 
-    n = eng_bvh._n_entities
-    assert np.allclose(eng_bvh._positions[:n], eng_vec._positions[:n], atol=1e-12, rtol=1e-12)
-    assert np.allclose(eng_bvh._velocities[:n], eng_vec._velocities[:n], atol=1e-12, rtol=1e-12)
-    assert np.allclose(
-        eng_bvh._angular_velocities[:n], eng_vec._angular_velocities[:n], atol=1e-12, rtol=1e-12
-    )
-    assert np.allclose(
-        eng_bvh._orientations[:n], eng_vec._orientations[:n], atol=1e-12, rtol=1e-12
-    )
-    assert eng_bvh.get_render_data() == eng_vec.get_render_data()
+    for with_bvh, brute in zip(
+        eng_bvh.get_inventory_data(), eng_brute.get_inventory_data(), strict=True
+    ):
+        for key in ("position", "velocity", "angular_velocity", "orientation"):
+            assert np.allclose(with_bvh[key], brute[key], atol=1e-12, rtol=1e-12)
+    assert eng_bvh.get_render_data() == eng_brute.get_render_data()
 
 
 # ==============================================================================
@@ -892,20 +894,23 @@ from physics_sim import (
     SimulationConfig,
     Simulator,
 )
-from physics_sim.core import LayoutRegion
+from physics_sim.core import LayoutRegion, Viewport
 
 # Standalone KivyRenderer 2D & 3D test
-r = KivyRenderer(LayoutRegion(0, 0, 640, 480), 12.0, 8.0, sim_depth=6.0, dimensions=2)
-assert r.dimensions == 2
-r.set_dimensions(3, 12.0, 8.0, 6.0)
-assert r.dimensions == 3
-r.render_grid()
-r.render_entities([
+def no_forces(points):
+    return {"vector_field": np.zeros_like(points), "overlays": []}
+
+
+r = KivyRenderer(Viewport(LayoutRegion(0, 0, 640, 480), (12.0, 8.0)))
+assert r.viewport.dimensions == 2
+r.set_bounds((12.0, 8.0, 6.0))
+assert r.viewport.dimensions == 3
+r.render_frame([
     {"id": "1", "type": "BALL", "render_type": "sphere", "position": (2.0, 3.0, 4.0), "radius": 0.5, "color": (255, 0, 0), "enable_rotation": True, "orientation": (0.1, 0.2, 0.3)},
     {"id": "2", "type": "RECTANGLE_OBSTACLE", "render_type": "box", "position": (6.0, 4.0, 2.0), "width": 2.0, "height": 1.0, "depth": 1.5, "color": (100, 100, 100)},
     {"id": "3", "type": "CIRCLE_OBSTACLE", "render_type": "sphere_static", "position": (8.0, 5.0, 3.0), "radius": 0.8, "color": (80, 80, 80)},
-])
-assert len(r.entities_group.children) > 0
+], no_forces)
+assert len(r.layers.entities.children) > 0
 
 # Simulator 2D/3D UI toggle contract
 cfg = SimulationConfig(screen_width=900, screen_height=650, sim_width=12.0, sim_height=8.0, sim_depth=6.0)
@@ -921,7 +926,7 @@ assert len(sim.engine.get_forces()) == 1
 # Toggle UI 2D -> 3D: removes all entities and forces, switches rendering to 3D
 sim.control_section.display_controls._toggle_dimension()
 assert sim.engine.dimensions == 3
-assert sim.viewport_section.renderer.dimensions == 3
+assert sim.viewport_section.renderer.viewport.dimensions == 3
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
 assert "3D" in sim.control_section.display_controls.dimension_button.text
@@ -935,7 +940,7 @@ assert len(sim.engine.get_render_data()) == 1
 # Toggle UI 3D -> 2D: removes all entities and forces, switches rendering to 2D
 sim.control_section.display_controls._toggle_dimension()
 assert sim.engine.dimensions == 2
-assert sim.viewport_section.renderer.dimensions == 2
+assert sim.viewport_section.renderer.viewport.dimensions == 2
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
 assert "2D" in sim.control_section.display_controls.dimension_button.text
@@ -987,7 +992,7 @@ def test_3d_array_growth_and_entity_removal_integrity():
             )
         )
 
-    assert eng3._n_entities == 29
+    assert len(eng3.get_render_data()) == 29
 
     # Remove several middle entities to exercise swap-with-last across all arrays
     eng3.remove_entity("ball_0")
@@ -996,7 +1001,7 @@ def test_3d_array_growth_and_entity_removal_integrity():
     eng3.remove_entity("circ_0")
     eng3.remove_entity("nonexistent_id")
 
-    assert eng3._n_entities == 25
+    assert len(eng3.get_render_data()) == 25
 
     # Verify remaining entities preserved their exact properties
     b19 = eng3.get_entity_for_editing("ball_19")

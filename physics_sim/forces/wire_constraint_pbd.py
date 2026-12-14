@@ -151,7 +151,7 @@ class WireConstraintPBDForce(Force):
         return {"overlays": overlays}
 
 
-@njit
+@njit(cache=True)
 def _project_wire_positions(
     positions: np.ndarray,
     center: np.ndarray,

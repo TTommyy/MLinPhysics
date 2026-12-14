@@ -5,11 +5,11 @@ from kivy.metrics import dp
 from kivy.uix.checkbox import CheckBox
 
 from physics_sim.core import Entity
+from physics_sim.core.color import sanitize_color
 from physics_sim.ui.utils import (
     format_number,
     format_vector_for_display,
     parse_vector_from_text,
-    sanitize_color,
 )
 from physics_sim.ui.widgets import (
     BUTTON_DANGER_COLOR,
@@ -275,7 +275,7 @@ class EntityEditorPanel:
         self.entity_instance = None
         self._build_idle()
 
-    def _report_errors(self):
+    def report_errors(self):
         if self.error_label is not None:
             self.error_label.text = "\n".join(self.validation_errors)
 
@@ -337,7 +337,7 @@ class EntityEditorPanel:
             data[name] = bool(cb.active)
 
         self.validation_errors = errors
-        self._report_errors()
+        self.report_errors()
         return data
 
     def get_entity_object(

@@ -157,6 +157,73 @@ def _find_split(first: int, last: int, morton: np.ndarray) -> int:
     return split
 
 
+@njit(cache=True)
+def _build_internal_nodes_kernel(
+    morton: np.ndarray,
+    left: np.ndarray,
+    right: np.ndarray,
+    parent: np.ndarray,
+    node_min: np.ndarray,
+    node_max: np.ndarray,
+) -> None:
+    """Fill in the internal nodes of a BVH whose leaves are already set.
+
+    Internal nodes are numbered in post-order. A range of k leaves always has k - 1
+    internal nodes, so each node's number is known before its subtree is built.
+    """
+    n = morton.shape[0]
+    d = node_min.shape[1]
+
+    # Each entry is (first leaf, last leaf, internal nodes numbered before this range).
+    # Pending ranges are disjoint, so there are never more than n of them.
+    stack = np.empty((n, 3), dtype=np.int64)
+    stack[0, 0] = 0
+    stack[0, 1] = n - 1
+    stack[0, 2] = 0
+    stack_size = 1
+
+    while stack_size > 0:
+        stack_size -= 1
+        first = stack[stack_size, 0]
+        last = stack[stack_size, 1]
+        offset = stack[stack_size, 2]
+
+        node = n + offset + (last - first) - 1
+        split = _find_split(first, last, morton)
+        right_offset = offset + (split - first)
+
+        if split == first:
+            left_node = first
+        else:
+            left_node = n + right_offset - 1
+            stack[stack_size, 0] = first
+            stack[stack_size, 1] = split
+            stack[stack_size, 2] = offset
+            stack_size += 1
+
+        if split + 1 == last:
+            right_node = last
+        else:
+            right_node = node - 1
+            stack[stack_size, 0] = split + 1
+            stack[stack_size, 1] = last
+            stack[stack_size, 2] = right_offset
+            stack_size += 1
+
+        left[node] = left_node
+        right[node] = right_node
+        parent[left_node] = node
+        parent[right_node] = node
+
+    # Post-order puts children before parents, so one forward pass is enough.
+    for node in range(n, 2 * n - 1):
+        a = left[node]
+        b = right[node]
+        for k in range(d):
+            node_min[node, k] = np.minimum(node_min[a, k], node_min[b, k])
+            node_max[node, k] = np.maximum(node_max[a, k], node_max[b, k])
+
+
 def build_lbvh(
     aabb_min: np.ndarray,
     aabb_max: np.ndarray,
@@ -166,72 +233,36 @@ def build_lbvh(
     """Build a Linear BVH from 2D or 3D leaf AABBs."""
     if aabb_min.ndim != 2 or aabb_min.shape[1] not in (2, 3):
         raise ValueError("LBVH supports 2D and 3D AABBs only")
-    d = int(aabb_min.shape[1])
-    n = int(aabb_min.shape[0])
+    n, d = aabb_min.shape
 
     if n == 0:
         empty = np.empty((0,), dtype=np.int32)
         zeros_d = np.empty((0, d), dtype=np.float64)
-        bvh = LBVH(
-            left=empty,
-            right=empty,
-            parent=empty,
-            node_min=zeros_d,
-            node_max=zeros_d,
-            leaf_index=empty,
-            root=-1,
-        )
-        return bvh, empty
+        return LBVH(empty, empty, empty, zeros_d, zeros_d, empty, -1), empty
 
     centers = 0.5 * (aabb_min + aabb_max)
     morton_unsorted = _compute_morton_codes(centers, bounds_min[:d], bounds_max[:d])
     order = np.argsort(morton_unsorted, kind="mergesort")
-    morton = morton_unsorted[order]
-
-    aabb_min_sorted = aabb_min[order]
-    aabb_max_sorted = aabb_max[order]
 
     m = 2 * n - 1
-    left = np.full((m,), -1, dtype=np.int32)
-    right = np.full((m,), -1, dtype=np.int32)
-    parent = np.full((m,), -1, dtype=np.int32)
-    node_min = np.zeros((m, d), dtype=np.float64)
-    node_max = np.zeros((m, d), dtype=np.float64)
-    leaf_index = np.full((m,), -1, dtype=np.int32)
+    left = np.full(m, -1, dtype=np.int32)
+    right = np.full(m, -1, dtype=np.int32)
+    parent = np.full(m, -1, dtype=np.int32)
+    leaf_index = np.full(m, -1, dtype=np.int32)
+    node_min = np.empty((m, d), dtype=np.float64)
+    node_max = np.empty((m, d), dtype=np.float64)
 
-    node_min[0:n] = aabb_min_sorted
-    node_max[0:n] = aabb_max_sorted
-    leaf_index[0:n] = order.astype(np.int32)
+    leaf_index[:n] = order
+    node_min[:n] = aabb_min[order]
+    node_max[:n] = aabb_max[order]
 
-    if n == 1:
-        bvh = LBVH(left, right, parent, node_min, node_max, leaf_index, 0)
-        return bvh, order.astype(np.int32)
+    if n > 1:
+        _build_internal_nodes_kernel(
+            morton_unsorted[order], left, right, parent, node_min, node_max
+        )
 
-    next_internal_idx: list[int] = [0]
-
-    def build_subtree_recursive(first: int, last: int) -> int:
-        if first == last:
-            return first
-
-        split = _find_split(first, last, morton)
-        left_node = build_subtree_recursive(first, split)
-        right_node = build_subtree_recursive(split + 1, last)
-
-        this_node = n + next_internal_idx[0]
-        next_internal_idx[0] += 1
-
-        left[this_node] = left_node
-        right[this_node] = right_node
-        parent[left_node] = this_node
-        parent[right_node] = this_node
-
-        node_min[this_node] = np.minimum(node_min[left_node], node_min[right_node])
-        node_max[this_node] = np.maximum(node_max[left_node], node_max[right_node])
-
-        return this_node
-
-    root = build_subtree_recursive(0, n - 1)
-    bvh = LBVH(left, right, parent, node_min, node_max, leaf_index, root)
+    # The root is numbered last; with a single leaf that leaf is the root.
+    bvh = LBVH(left, right, parent, node_min, node_max, leaf_index, m - 1)
     return bvh, order.astype(np.int32)
 
 
@@ -257,10 +288,11 @@ def _enumerate_overlapping_pairs_kernel(
 ) -> np.ndarray:
     """Numba-optimized core traversal kernel for BVH overlap enumeration."""
     max_stack_size = max(64, n_leaves * 16)
-    max_pairs = max(1, n_leaves * (n_leaves - 1) // 2)
+    # A starting size only: the buffer doubles below when it fills up.
+    initial_pairs = max(64, n_leaves * 8)
 
     stack = np.empty((max_stack_size, 2), dtype=np.int32)
-    pairs = np.empty((max_pairs, 2), dtype=np.int32)
+    pairs = np.empty((initial_pairs, 2), dtype=np.int32)
 
     stack_size = 0
     pairs_size = 0
@@ -335,15 +367,17 @@ def _enumerate_overlapping_pairs_kernel(
 
 
 def enumerate_overlapping_pairs(bvh: LBVH) -> np.ndarray:
-    n_leaves = int(np.sum(bvh.leaf_index[: len(bvh.leaf_index)] >= 0))
+    """Find every pair of overlapping leaves, each reported once as ``(i, j)``, i < j.
 
+    Two leaves are only ever compared below their lowest common ancestor, and each
+    step down splits the candidates into disjoint sets, so no pair is found twice.
+    """
+    n_leaves = (len(bvh.leaf_index) + 1) // 2
     if bvh.root < 0 or n_leaves < 2:
         return np.empty((0, 2), dtype=np.int32)
 
-    extents = np.maximum(bvh.node_max - bvh.node_min, 0.0)
-    volumes = np.prod(extents, axis=1)
-
-    arr = _enumerate_overlapping_pairs_kernel(
+    volumes = np.prod(np.maximum(bvh.node_max - bvh.node_min, 0.0), axis=1)
+    return _enumerate_overlapping_pairs_kernel(
         bvh.left,
         bvh.right,
         bvh.leaf_index,
@@ -352,13 +386,3 @@ def enumerate_overlapping_pairs(bvh: LBVH) -> np.ndarray:
         volumes,
         n_leaves,
     )
-
-    if arr.shape[0] == 0:
-        return np.empty((0, 2), dtype=np.int32)
-
-    if arr.shape[0] > 1:
-        view = arr.view([("a", arr.dtype), ("b", arr.dtype)])
-        _, idx = np.unique(view, return_index=True)
-        arr = arr[np.sort(idx)]
-
-    return arr

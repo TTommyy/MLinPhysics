@@ -1,93 +1,93 @@
+import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
-from .entity import Entity
+from .entity_renderer import EntityRenderer
+from .force_field import ForceField, ForceSampler
+from .force_renderer import ForceRenderer
+from .grid_renderer import GridRenderer
+from .viewport import Viewport
 
 
 class Renderer(ABC):
-    """Abstract base class for rendering implementations."""
+    """Draws the simulation with one renderer each for grid, forces and entities.
+
+    The parts don't know each other. This class decides what each one gets, and when.
+    """
 
     def __init__(
         self,
-        screen_width: int,
-        screen_height: int,
-        sim_width: float,
-        sim_height: float,
-        sim_depth: float | None = None,
-        dimensions: int = 2,
+        viewport: Viewport,
+        grid: GridRenderer,
+        forces: ForceRenderer,
+        entities: EntityRenderer,
+        clock: Callable[[], float] = time.perf_counter,
     ):
-        if dimensions not in (2, 3):
-            raise ValueError(f"Unsupported renderer dimensions: {dimensions}")
-        self.screen_width = screen_width
-        self.screen_height = screen_height
-        self.sim_width = sim_width
-        self.sim_height = sim_height
-        self.sim_depth = float(sim_depth if sim_depth is not None else sim_height)
-        self.dimensions = int(dimensions)
-        self.scale = min(screen_width / sim_width, screen_height / sim_height)
-
-        self.show_debug = True
+        self.viewport = viewport
+        self.grid = grid
+        self.forces = forces
+        self.entities = entities
+        self.clock = clock
         self.show_grid = True
         self.show_forces = False
-        self._grid_sample_points = None
+        self.selected_entity_ids: set[str] = set()
+        self._paused = False
 
-    @abstractmethod
-    def physics_to_screen_x(self, x: float) -> float:
-        """Convert physics X coordinate to screen coordinate."""
-        pass
+    # ------------------------------------------------------------------ drawing
+    def render_frame(self, entities: list[dict], sample_forces: ForceSampler) -> None:
+        """Draw everything as it is now."""
+        if self.viewport.is_empty:
+            return
+        self.grid.render(self.viewport, self.show_grid)
+        if self.show_forces:
+            field = ForceField(sample_forces, self.viewport)
+            self.forces.render(self.viewport, field, self.clock())
+        else:
+            self.forces.clear()
+        # After the forces, whose tint has to be the one of this frame
+        self.entities.render(
+            self.viewport, entities, self.selected_entity_ids, self.forces.tint_at
+        )
 
-    @abstractmethod
-    def physics_to_screen_y(self, y: float) -> float:
-        """Convert physics Y coordinate to screen coordinate."""
-        pass
-
-    @abstractmethod
-    def screen_to_physics_x(self, x: float) -> float:
-        """Convert screen X coordinate to physics coordinate."""
-        pass
-
-    @abstractmethod
-    def screen_to_physics_y(self, y: float) -> float:
-        """Convert screen Y coordinate to physics coordinate."""
-        pass
-
-    @abstractmethod
     def clear(self) -> None:
-        """Clear the screen."""
-        pass
+        self.grid.clear()
+        self.forces.clear()
+        self.entities.clear()
 
-    @abstractmethod
-    def render_entities(self, entities: list[Entity]) -> None:
-        """Render all entities in the simulation."""
-        pass
+    def set_region(self, x: float, y: float, width: float, height: float) -> None:
+        """Move or resize the drawing on screen."""
+        self.viewport.set_region(x, y, width, height)
 
-    @abstractmethod
-    def render_grid(self, grid_spacing: float = 1.0) -> None:
-        """Render coordinate grid with labels."""
-        pass
+    def set_bounds(self, bounds: tuple[float, ...]) -> None:
+        """Show a simulation of another size or with other dimensions."""
+        self.clear()
+        self.viewport.set_bounds(bounds)
 
-    @abstractmethod
-    def render_ui(self, ui_elements: list) -> None:
-        """Render UI elements (panels, buttons, etc.)."""
-        pass
-
-    def toggle_debug(self) -> None:
-        """Toggle debug information display."""
-        self.show_debug = not self.show_debug
-
+    # ------------------------------------------------------------------ switches
     def toggle_grid(self) -> None:
-        """Toggle grid display."""
         self.show_grid = not self.show_grid
 
     def toggle_forces(self) -> None:
-        """Toggle forces overlay display."""
         self.show_forces = not self.show_forces
 
-    @abstractmethod
     def pause(self) -> None:
-        """Pause rendering/input handling."""
-        pass
+        self._paused = True
+
+    def is_paused(self) -> bool:
+        return self._paused
+
+    def toggle_pause(self) -> None:
+        self._paused = not self._paused
+
+    # ------------------------------------------------------------------ selecting
+    @abstractmethod
+    def set_selecting(self, active: bool) -> None:
+        """Show that entities can be selected now."""
 
     @abstractmethod
-    def is_paused(self) -> bool:
-        """Check if renderer is paused."""
-        pass
+    def show_selection_circle(self, x: float, y: float, radius: float) -> None:
+        """Show the circle being drawn around entities, in pixels."""
+
+    @abstractmethod
+    def clear_selection_circle(self) -> None:
+        """Remove the circle."""

@@ -1,0 +1,309 @@
+"""Reading and writing .pscene files."""
+
+import os
+import stat
+import sys
+
+import numpy as np
+import pytest
+from scene_fixtures import make_scene
+
+from physics_sim.core import ForceRecord, SceneData
+from physics_sim.scene import codec
+from physics_sim.scene.codec import (
+    ensure_scene_extension,
+    read_scene,
+    read_scene_summary,
+    write_scene,
+)
+from physics_sim.scene.model import FORMAT_VERSION, SceneFileError, SceneSummary
+
+DIMS = (2, 3)
+
+
+def _assert_scenes_equal(a: SceneData, b: SceneData) -> None:
+    assert a.kind == b.kind
+    assert a.dimensions == b.dimensions
+    assert a.bounds == b.bounds
+    assert a.sim_time == b.sim_time
+    assert a.friction_enabled == b.friction_enabled
+    assert a.saved_at == b.saved_at
+    assert a.author == b.author
+    assert a.order == b.order
+    assert set(a.groups) == set(b.groups)
+    for group, columns in a.groups.items():
+        assert set(columns) == set(b.groups[group])
+        for name, values in columns.items():
+            other = b.groups[group][name]
+            assert np.array_equal(values, other), (group, name)
+            if values.dtype.kind != "U":
+                assert values.dtype == other.dtype, (group, name)
+    assert a.forces == b.forces
+
+
+@pytest.mark.parametrize("kind", ["full", "partial"])
+@pytest.mark.parametrize("dims", DIMS)
+def test_round_trip_is_exact(tmp_path, dims, kind):
+    scene = make_scene(dims, kind)
+    path = tmp_path / "a.pscene"
+    write_scene(path, scene)
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def test_full_precision_floats_survive(tmp_path):
+    scene = make_scene(2)
+    scene.groups["ball"]["mass"][0] = 1.0 / 3.0
+    scene.sim_time = 0.1 + 0.2
+    path = tmp_path / "a.pscene"
+    write_scene(path, scene)
+    loaded = read_scene(path)
+    assert loaded.groups["ball"]["mass"][0] == 1.0 / 3.0
+    assert loaded.sim_time == 0.1 + 0.2
+
+
+def test_file_keys_match_format(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    with np.load(path, allow_pickle=False) as data:
+        assert "meta/format_version" in data.files
+        assert "entities/order" in data.files
+        assert "entities/ball/position" in data.files
+        assert "forces/count" in data.files
+        assert "forces/0/type" in data.files
+        assert "forces/0/param/center" in data.files
+        assert "forces/1/state/time" in data.files
+        assert data["entities/ball/color"].dtype == np.uint8
+        assert int(data["meta/format_version"]) == FORMAT_VERSION
+
+
+def test_file_with_old_bvh_setting_still_loads(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    write_scene(path, scene)
+    with np.load(path, allow_pickle=False) as data:
+        arrays = {key: data[key] for key in data.files}
+    assert "meta/bvh_enabled" not in arrays
+    with open(path, "wb") as handle:
+        np.savez_compressed(handle, **arrays, **{"meta/bvh_enabled": np.array(False)})
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def test_written_path_is_exact(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    assert path.exists()
+    assert not (tmp_path / "a.pscene.npz").exists()
+
+
+def _empty_scene(dims=2, kind="full") -> SceneData:
+    return SceneData(
+        kind=kind,
+        dimensions=dims,
+        bounds=(20.0, 9.0, 8.0)[:dims],
+        sim_time=0.0,
+        friction_enabled=True,
+        saved_at="2026-04-11T12:28:00+02:00",
+        author="",
+        order=[],
+        groups={},
+        forces=[],
+    )
+
+
+def test_empty_scene_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = _empty_scene()
+    write_scene(path, scene)
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def test_partial_with_only_forces_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = _empty_scene(kind="partial")
+    scene.forces = [ForceRecord("Drag", {"fluid_density": 1.0, "linear": True})]
+    write_scene(path, scene)
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def test_bool_and_vector_params_keep_types(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = _empty_scene()
+    scene.forces = [ForceRecord("Drag", {"fluid_density": 1.0, "linear": False})]
+    write_scene(path, scene)
+    params = read_scene(path).forces[0].params
+    assert params["linear"] is False
+    assert isinstance(params["fluid_density"], float)
+
+
+def test_metadata_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    loaded = read_scene(path)
+    assert loaded.saved_at == "2026-04-11T12:28:00+02:00"
+    assert loaded.author == "John Doe"
+
+
+def test_empty_author_is_valid(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    scene.author = ""
+    write_scene(path, scene)
+    assert read_scene(path).author == ""
+
+
+def test_non_ascii_author_round_trips(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    scene.author = "Żółć"
+    write_scene(path, scene)
+    assert read_scene(path).author == "Żółć"
+
+
+def test_ensure_scene_extension():
+    assert ensure_scene_extension("a") == "a.pscene"
+    assert ensure_scene_extension("a.pscene") == "a.pscene"
+    assert ensure_scene_extension("a.PSCENE") == "a.PSCENE"
+
+
+def test_summary(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    assert read_scene_summary(path) == SceneSummary("full", 2, 4, 2)
+
+
+def test_summary_of_bad_file_raises(tmp_path):
+    path = tmp_path / "a.pscene"
+    path.write_bytes(b"nope")
+    with pytest.raises(SceneFileError):
+        read_scene_summary(path)
+
+
+def _rewrite(path, mutate):
+    with np.load(path, allow_pickle=False) as data:
+        arrays = {k: data[k] for k in data.files}
+    mutate(arrays)
+    with open(path, "wb") as handle:
+        np.savez(handle, **arrays)
+
+
+def _set(key, value):
+    def mutate(arrays):
+        arrays[key] = value
+
+    return mutate
+
+
+def _drop(key):
+    def mutate(arrays):
+        del arrays[key]
+
+    return mutate
+
+
+MUTATIONS = {
+    "missing_saved_at": _drop("meta/saved_at"),
+    "missing_author": _drop("meta/author"),
+    "bad_saved_at": _set("meta/saved_at", np.array("yesterday")),
+    "naive_saved_at": _set("meta/saved_at", np.array("2026-04-11T12:28:00")),
+    "numeric_author": _set("meta/author", np.array(5)),
+    "newer_version": _set("meta/format_version", np.array(FORMAT_VERSION + 1)),
+    "missing_kind": _drop("meta/kind"),
+    "bad_kind": _set("meta/kind", np.array("other")),
+    "dimension_bounds_mismatch": _set("meta/bounds", np.array([1.0, 2.0, 3.0])),
+    "non_positive_bounds": _set("meta/bounds", np.array([1.0, -2.0])),
+    "pickled_array": _set("entities/ball/mass", np.array([{"a": 1}, None], dtype=object)),
+    "column_length_mismatch": _set("entities/ball/mass", np.array([1.0])),
+    "wrong_position_width": _set("entities/ball/position", np.zeros((2, 3))),
+    "wrong_color_shape": _set("entities/ball/color", np.zeros((2, 4), dtype=np.uint8)),
+    "wrong_color_type": _set("entities/ball/color", np.zeros((2, 3))),
+    "order_missing_id": _set("entities/order", np.array(["ball0002", "rect0001", "ball0001"])),
+    "duplicate_id": _set("entities/ball/id", np.array(["ball0001", "ball0001"])),
+    "missing_column": _drop("entities/ball/mass"),
+    "unknown_column": _set("entities/ball/extra", np.array([1.0, 2.0])),
+    "unknown_group": _set("entities/blob/id", np.array(["x"])),
+    "force_count_too_high": _set("forces/count", np.array(3)),
+    "string_param": _set("forces/0/param/strength", np.array("hello")),
+    "numeric_ids": _set("entities/ball/id", np.array([1, 2])),
+    "text_mass": _set("entities/ball/mass", np.array(["a", "b"])),
+}
+
+
+@pytest.mark.parametrize("mutation", sorted(MUTATIONS))
+def test_bad_files_raise_scene_file_error(tmp_path, mutation):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    _rewrite(path, MUTATIONS[mutation])
+    with pytest.raises(SceneFileError):
+        read_scene(path)
+
+
+def test_not_a_zip_raises(tmp_path):
+    path = tmp_path / "a.pscene"
+    path.write_bytes(b"this is not a scene")
+    with pytest.raises(SceneFileError):
+        read_scene(path)
+
+
+def test_truncated_file_raises(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    path.write_bytes(path.read_bytes()[:100])
+    with pytest.raises(SceneFileError):
+        read_scene(path)
+
+
+def test_missing_file_raises(tmp_path):
+    with pytest.raises(SceneFileError):
+        read_scene(tmp_path / "missing.pscene")
+
+
+def test_newer_version_message_is_clear(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    _rewrite(path, MUTATIONS["newer_version"])
+    with pytest.raises(SceneFileError, match="newer"):
+        read_scene(path)
+
+
+def test_failed_save_keeps_existing_file(tmp_path, monkeypatch):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    before = path.read_bytes()
+
+    def boom(*_args, **_kwargs):
+        raise OSError("disk trouble")
+
+    monkeypatch.setattr(codec.os, "replace", boom)
+    with pytest.raises(SceneFileError):
+        write_scene(path, make_scene(3))
+    assert path.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["a.pscene"]
+
+
+def test_save_to_missing_folder_raises_scene_file_error(tmp_path):
+    with pytest.raises(SceneFileError):
+        write_scene(tmp_path / "nope" / "a.pscene", make_scene(2))
+
+
+def test_object_arrays_are_refused_on_write(tmp_path):
+    scene = make_scene(2)
+    scene.groups["ball"]["mass"] = np.array([{}, None], dtype=object)
+    with pytest.raises(SceneFileError):
+        write_scene(tmp_path / "a.pscene", scene)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_saved_file_is_not_owner_only(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o644
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_overwrite_keeps_existing_mode(tmp_path):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    os.chmod(path, 0o600)
+    write_scene(path, make_scene(2))
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600

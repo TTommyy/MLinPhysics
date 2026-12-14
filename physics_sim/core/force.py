@@ -14,6 +14,13 @@ class Force(ABC):
     def __init__(self, name: str):
         self.name = name
 
+    def set_dimensions(self, dimensions: int) -> None:
+        """Called by the engine the force is added to, with its dimensions (2 or 3).
+
+        For defaults that depend on them. Values the user has chosen must stay.
+        """
+        return None
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         """Validate that this force is compatible with ``dimensions`` (2 or 3).
 
@@ -77,6 +84,14 @@ class Force(ABC):
     def update_parameters(self, config: dict[str, Any]) -> bool:
         """Update force parameters from config dict."""
         return True
+
+    def get_runtime_state(self) -> dict[str, float]:
+        """State that changes while running and isn't an editable parameter."""
+        return {}
+
+    def set_runtime_state(self, state: dict[str, float]) -> None:
+        """Restore state from ``get_runtime_state``. Raises ``ValueError`` if invalid."""
+        return None
 
     def get_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
         """Optional render data for visualization overlays only."""

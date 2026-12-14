@@ -17,6 +17,7 @@ from physics_sim.ui.utils import (
 )
 from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
+    BUTTON_COLOR,
     MUTED_TEXT_COLOR,
     FlatButton,
     InputField,
@@ -33,6 +34,7 @@ PANEL_BG = (135, 206, 250)  # light sky blue
 EDITOR_BG = (225, 240, 252)
 INACTIVE_COLOR = (127, 140, 141)
 ERROR_COLOR = (192, 57, 43)
+SELECTED_ROW_COLOR = (255, 246, 191)
 
 
 class ForceManagerSection(BaseSection):
@@ -61,6 +63,10 @@ class ForceManagerSection(BaseSection):
         )
         self.current_page = 0
         self._active_forces: dict[str, object] = {}
+        self._active_force_list: list[object] = []
+        self._selection = None
+        self._on_selection_change = None
+        self.selection_rows: dict[str, FlatButton] = {}
 
         self.edited_force_instance: object | None = None
         self.force_parameters: dict[str, dict[str, Any]] = {}
@@ -82,7 +88,8 @@ class ForceManagerSection(BaseSection):
     # ------------------------------------------------------------------ skeleton
     def _build_skeleton(self):
         left = BoxLayout(orientation="vertical", size_hint_x=0.42, spacing=dp(4))
-        left.add_widget(TextLabel("FORCE MANAGER", font_size=16, bold=True))
+        self.title_label = TextLabel("FORCE MANAGER", font_size=16, bold=True)
+        left.add_widget(self.title_label)
         self.list_scroll = VerticalScroll(spacing=4)
         left.add_widget(self.list_scroll)
 
@@ -136,6 +143,13 @@ class ForceManagerSection(BaseSection):
         content.clear_widgets()
         self.force_checkboxes.clear()
         self.edit_buttons.clear()
+        self.selection_rows.clear()
+
+        if self._selection is not None:
+            for force_class in self._get_current_page_forces():
+                content.add_widget(self._build_selection_row(force_class.get_name()))
+            self._update_page_text()
+            return
 
         for force_class in self._get_current_page_forces():
             force_name = force_class.get_name()
@@ -177,6 +191,46 @@ class ForceManagerSection(BaseSection):
 
         self._update_page_text()
 
+    def _build_selection_row(self, force_name: str) -> FlatButton:
+        picked = self._selection.is_force_type_selected(force_name)
+        row = FlatButton(
+            f"{'[x]' if picked else '[  ]'}  {force_name}",
+            color=SELECTED_ROW_COLOR if picked else BUTTON_COLOR,
+            height=dp(30),
+        )
+        if picked:
+            row.color = (0.1, 0.1, 0.1, 1)
+        row.disabled = force_name not in self._active_forces
+        row.bind(on_release=lambda _b, name=force_name: self._on_row_release(name))
+        self.selection_rows[force_name] = row
+        return row
+
+    def _on_row_release(self, force_name: str) -> None:
+        self._selection.toggle_force_type(force_name, self._active_force_list)
+        self._build_ui()
+        if self._on_selection_change:
+            self._on_selection_change()
+
+    def _build_selection_summary(self, content) -> None:
+        names = sorted({type(f).get_name() for f in self._selection.forces})
+        content.add_widget(TextLabel("Forces to save", font_size=14, bold=True))
+        content.add_widget(
+            TextLabel(
+                ", ".join(names)
+                if names
+                else "None yet. Click an active force on the left.",
+                font_size=12,
+                color=MUTED_TEXT_COLOR,
+            )
+        )
+        content.add_widget(
+            TextLabel(
+                "Forces that are OFF can't be saved.",
+                font_size=12,
+                color=MUTED_TEXT_COLOR,
+            )
+        )
+
     def _build_parameter_editor(self):
         content = self.editor_scroll.content
         content.clear_widgets()
@@ -184,6 +238,11 @@ class ForceManagerSection(BaseSection):
         self.force_vector_fields.clear()
         self.force_bool_fields.clear()
         self.error_label = None
+
+        if self._selection is not None:
+            self.force_parameters = {}
+            self._build_selection_summary(content)
+            return
 
         if not self.edited_force_instance:
             self.force_parameters = {}
@@ -297,6 +356,25 @@ class ForceManagerSection(BaseSection):
         self._build_parameter_editor()
 
     # ------------------------------------------------------------------ public API
+    def set_selection_mode(self, selection, on_change=None) -> None:
+        """Make rows selectable, or return to normal with ``selection=None``."""
+        self._selection = selection
+        self._on_selection_change = on_change
+        self._cached_field_values.clear()
+        self.edited_force_instance = None
+        self.title_label.text = (
+            "FORCE MANAGER" if selection is None else "FORCE INVENTORY"
+        )
+        self._build_ui()
+
+    def refresh_selection(self) -> None:
+        if self._selection is not None:
+            self._build_ui()
+
+    def go_to_page(self, page: int) -> None:
+        self.current_page = max(0, min(int(page), self.total_pages - 1))
+        self._build_force_list()
+
     def set_dimensions(self, dimensions: int):
         if dimensions not in (2, 3):
             raise ValueError(f"Unsupported dimensions: {dimensions}")
@@ -327,6 +405,7 @@ class ForceManagerSection(BaseSection):
             k: id(v) for k, v in self._active_forces.items()
         }
         self._active_forces = new_active
+        self._active_force_list = list(active_forces)
 
         if self.edited_force_instance:
             edited_name = type(self.edited_force_instance).get_name()

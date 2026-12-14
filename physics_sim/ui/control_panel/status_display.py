@@ -50,9 +50,11 @@ class StatusDisplay:
             self.entity_count_labels = {"no_entities": "No entities"}
             self.counts_label.text = "No entities"
 
-    def set_mode(self, add_mode: bool, paused: bool):
+    def set_mode(self, add_mode: bool, paused: bool, selecting: bool = False):
         """Display current interaction mode."""
-        if add_mode:
+        if selecting:
+            text = "Mode: Selecting"
+        elif add_mode:
             text = "Mode: Add (click viewport to place)"
         elif paused:
             text = "Mode: Edit (click entity to select)"

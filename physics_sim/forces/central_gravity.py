@@ -189,7 +189,7 @@ class CentralGravityForce(Force):
         return {"overlays": overlays}
 
 
-@njit
+@njit(cache=True)
 def _compute_central_gravity_force(
     positions: np.ndarray,
     masses: np.ndarray,
@@ -215,7 +215,7 @@ def _compute_central_gravity_force(
     return result
 
 
-@njit
+@njit(cache=True)
 def _compute_central_gravity_potential(
     positions: np.ndarray,
     masses: np.ndarray,

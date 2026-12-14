@@ -25,3 +25,5 @@ ENTITY_TYPE_TO_CLASS: dict[EntityType, type] = {
     EntityType.RECTANGLE_OBSTACLE: RectangleObstacle,
     EntityType.CIRCLE_OBSTACLE: CircleObstacle,
 }
+
+TYPE_NAMES: dict[int, str] = {int(etype): etype.name for etype in EntityType}

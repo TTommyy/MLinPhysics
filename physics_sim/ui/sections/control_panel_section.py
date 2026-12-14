@@ -5,6 +5,8 @@ from physics_sim.ui.control_panel import (
     DisplayControls,
     EntityEditorPanel,
     PlacementControls,
+    SceneControls,
+    SceneSelectionPanel,
     StatusDisplay,
 )
 from physics_sim.ui.sections.base_section import BaseSection
@@ -31,6 +33,8 @@ class ControlPanelSection(BaseSection):
         self.display_controls = DisplayControls()
         self.status_display = StatusDisplay()
         self.entity_editor = EntityEditorPanel()
+        self.scene_controls = SceneControls()
+        self.scene_selection_panel = SceneSelectionPanel()
 
         # --- Controls (top half)
         self.controls_panel = Panel(
@@ -45,6 +49,7 @@ class ControlPanelSection(BaseSection):
         content.add_widget(self.display_controls.get_layout())
         content.add_widget(self.status_display.get_layout())
         content.add_widget(self.placement_controls.get_layout())
+        content.add_widget(self.scene_controls.get_layout())
         self.controls_panel.add_widget(self.controls_scroll)
 
         # --- Entity editor (bottom half)
@@ -55,22 +60,36 @@ class ControlPanelSection(BaseSection):
             size_hint_y=1 - SPLIT_PCT,
         )
         self.editor_scroll = VerticalScroll(spacing=6, padding=[dp(10), dp(8)])
-        self.editor_scroll.content.add_widget(
-            TextLabel("ENTITY EDITOR", font_size=17, bold=True)
-        )
+        self.editor_title = TextLabel("ENTITY EDITOR", font_size=17, bold=True)
+        self.editor_scroll.content.add_widget(self.editor_title)
         self.editor_scroll.content.add_widget(self.entity_editor.get_layout())
         self.editor_panel.add_widget(self.editor_scroll)
 
         self.add_widget(self.controls_panel)
         self.add_widget(self.editor_panel)
 
-    def update_status(self, add_mode: bool | None = None, paused: bool | None = None):
+    def show_scene_selection(self, active: bool) -> None:
+        """Swap the Entity Editor for the scene selection controls, or back."""
+        content = self.editor_scroll.content
+        editor = self.entity_editor.get_layout()
+        selection = self.scene_selection_panel.get_layout()
+        content.remove_widget(editor)
+        content.remove_widget(selection)
+        content.add_widget(selection if active else editor)
+        self.editor_title.text = "SCENE SELECTION" if active else "ENTITY EDITOR"
+
+    def update_status(
+        self,
+        add_mode: bool | None = None,
+        paused: bool | None = None,
+        selecting: bool = False,
+    ):
         """Refresh the status/mode indicator."""
         if add_mode is None:
             add_mode = self.placement_controls.add_mode
         if paused is None:
             paused = self.display_controls.is_paused
-        self.status_display.set_mode(add_mode, paused)
+        self.status_display.set_mode(add_mode, paused, selecting)
 
     def set_forces_toggle_handler(self, handler):
         self.display_controls.on_forces_toggle = handler

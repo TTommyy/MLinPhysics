@@ -4,15 +4,15 @@ The physics engine implements comprehensive collision detection and response for
 
 ---
 
-# Algorithm (Brute Force - Element Wise)
+# Algorithm (Bounding Volume Hierarchy)
 
-Collision detection uses a complete element-wise comparison approach optimized with vectorization.
+Each step builds a tree of bounding boxes (BVH) to find the pairs that might touch, then checks only those pairs exactly.
 
 ## Detection Strategy
 
-- **Boundary Collisions**: Check each ball against 4 viewport boundaries
-- **Ball-Ball Collisions**: Check all pairs (O(n²) complexity, optimized with upper triangle iteration)
-- **Ball-Obstacle Collisions**: Check each ball against circle and rectangle obstacles separately
+- **Boundary Collisions**: Check each ball against the walls of the simulation (4 in 2D, 6 in 3D)
+- **Ball-Ball Collisions**: Check the pairs whose bounding boxes overlap
+- **Ball-Obstacle Collisions**: Check overlapping ball-circle and ball-rectangle pairs separately
 
 ## Vectorization Optimization
 
@@ -84,13 +84,15 @@ Tangential damping at contact surface between entities.
 
 - **Ball-Ball**: Average friction of both balls (f_avg = (f₁ + f₂) / 2)
 - **Ball-Obstacle**: Average friction of ball and obstacle
-- **Boundary**: Uses ball's friction coefficient
+- **Boundary**: Uses ball's friction coefficient, unless it is switched off (see
+  [Boundary Collisions](#boundary-collisions))
 
 ## Impulse Calculation
 
 **f_impulse = friction_coeff * |normal_impulse| * tangent_direction**
 
 Tangential impulse magnitude scales with normal collision strength.
+It is never more than what stops the sliding, so friction can't push a ball backwards.
 
 ---
 
@@ -98,10 +100,22 @@ Tangential impulse magnitude scales with normal collision strength.
 
 ## Boundary Collisions
 
-- Detect when ball radius extends past viewport boundary
+- Detect when ball radius extends past a wall
 - Separate ball back inside boundary
 - Apply restitution to normal component of velocity
-- Friction applies to tangential component
+- Friction slows down the point of the ball that touches the wall. It is at most the ball's
+  friction coefficient times the normal impulse, and never more than what stops that point
+  - Balls with rotation start to spin, until they roll without sliding
+  - Balls without rotation slow down, until they stop
+
+Friction of walls is on by default. To switch it off, set it in the config:
+
+```python
+SimulationConfig(wall_friction=False)
+```
+
+`main.py` gives this setting to the engine. The app keeps it when you switch between 2D and 3D
+or load a scene. It isn't saved in scene files.
 
 ## Ball-Ball Collisions
 

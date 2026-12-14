@@ -1,0 +1,215 @@
+"""Multi-select highlights and the viewport selection gesture."""
+
+import pytest
+from scene_ui_support import check_names, run_checks
+
+SCRIPT = r"""
+import numpy as np
+
+from physics_sim.core import LayoutRegion
+from physics_sim.scene.geometry import screen_positions
+from physics_sim.ui.sections import ViewportSection
+
+BALLS_2D = [
+    {"id": i, "render_type": "circle", "position": (x, 2.0), "radius": 0.5, "color": (1, 2, 3)}
+    for i, x in (("a", 2.0), ("b", 4.0), ("c", 6.0))
+]
+
+
+def _viewport(dims=2):
+    return ViewportSection(LayoutRegion(0, 0, 640, 480), (12.0, 8.0, 6.0)[:dims])
+
+
+def _recording(viewport):
+    calls = {"click": [], "circle": [], "preview": []}
+    viewport.on_click = lambda *a: calls.setdefault("normal", []).append(a)
+    viewport.on_selection_click = lambda x, y: calls["click"].append((x, y))
+    viewport.on_selection_circle = lambda *a: calls["circle"].append(a)
+
+    def preview(*a):
+        calls["preview"].append(a)
+        return 4
+
+    viewport.on_selection_preview = preview
+    return calls
+
+
+def _group_size(viewport):
+    return len(viewport.renderer.layers.selection.children)
+
+
+def check_screen_positions_match_the_viewport():
+    for dims, place in ((2, (2.0, 2.0)), (3, (2.0, 3.0, 4.0))):
+        viewport = _viewport(dims).renderer.viewport
+        expected = ("a", *viewport.to_screen(np.array(place)).tolist())
+        assert screen_positions([{"id": "a", "position": place}], viewport) == [expected]
+
+
+def check_short_press_is_click():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    touch = FakeTouch(100, 100)
+    assert viewport.on_touch_down(touch)
+    touch.move(103, 100)
+    viewport.on_touch_move(touch)
+    assert viewport.on_touch_up(touch)
+    assert calls["click"] == [(100.0, 100.0)]
+    assert calls["circle"] == []
+    assert calls["preview"] == []
+    assert "normal" not in calls
+
+
+def check_drag_is_circle():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    touch = FakeTouch(100, 100)
+    viewport.on_touch_down(touch)
+    touch.move(150, 100)
+    viewport.on_touch_move(touch)
+    viewport.on_touch_up(touch)
+    assert calls["circle"] == [(100.0, 100.0, 50.0)]
+    assert calls["click"] == []
+
+
+def check_preview_updates_circle_and_count():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    touch = FakeTouch(100, 100)
+    viewport.on_touch_down(touch)
+    touch.move(100, 130)
+    viewport.on_touch_move(touch)
+    assert calls["preview"] == [(100.0, 100.0, 30.0)]
+    assert viewport.circle_count_label.text == "+4"
+    assert viewport.circle_count_label.opacity == 1
+    assert _group_size(viewport) > 0
+
+
+def check_circle_clears_on_release():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    _recording(viewport)
+    touch = FakeTouch(100, 100)
+    viewport.on_touch_down(touch)
+    touch.move(100, 130)
+    viewport.on_touch_move(touch)
+    viewport.on_touch_up(touch)
+    assert _group_size(viewport) == 0
+    assert viewport.circle_count_label.opacity == 0
+
+
+def check_leaving_selection_mode_cancels_drag():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    touch = FakeTouch(100, 100)
+    viewport.on_touch_down(touch)
+    touch.move(100, 130)
+    viewport.on_touch_move(touch)
+    viewport.selection_mode = False
+    viewport.on_touch_up(touch)
+    assert calls["circle"] == []
+    assert calls["click"] == []
+    assert _group_size(viewport) == 0
+
+
+def check_normal_mode_still_uses_on_click():
+    viewport = _viewport()
+    calls = _recording(viewport)
+    touch = FakeTouch(100, 100)
+    viewport.on_touch_down(touch)
+    touch.move(200, 100)
+    viewport.on_touch_move(touch)
+    viewport.on_touch_up(touch)
+    assert calls["normal"] == [(100.0, 100.0, "left")]
+    assert calls["circle"] == []
+
+
+def check_press_outside_viewport_is_ignored():
+    viewport = _viewport()
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    touch = FakeTouch(5000, 5000)
+    viewport.on_touch_down(touch)
+    viewport.on_touch_up(touch)
+    assert calls["click"] == []
+
+
+def check_right_button_still_orbits_in_selection_3d():
+    viewport = _viewport(3)
+    viewport.selection_mode = True
+    calls = _recording(viewport)
+    before = viewport.renderer.viewport.azimuth
+    touch = FakeTouch(100, 100, button="right")
+    viewport.on_touch_down(touch)
+    touch.move(150, 100)
+    viewport.on_touch_move(touch)
+    viewport.on_touch_up(touch)
+    assert viewport.renderer.viewport.azimuth != before
+    assert calls["circle"] == []
+    assert calls["click"] == []
+
+
+def check_selecting_border_toggles():
+    viewport = _viewport()
+    viewport.renderer.set_selecting(True)
+    assert _group_size(viewport) > 0
+    viewport.renderer.set_selecting(False)
+    assert _group_size(viewport) == 0
+
+
+def check_border_survives_while_circle_clears():
+    renderer = _viewport().renderer
+    renderer.set_selecting(True)
+    with_border = len(renderer.layers.selection.children)
+    renderer.show_selection_circle(50.0, 50.0, 20.0)
+    assert len(renderer.layers.selection.children) > with_border
+    renderer.clear_selection_circle()
+    assert len(renderer.layers.selection.children) == with_border
+
+
+def check_right_click_leaves_no_red_dot():
+    # Kivy's mouse provider leaves a simulated touch, drawn as a red dot, after a right click.
+    from kivy.config import Config
+    from kivy.core.window import Window
+    from kivy.input.factory import MotionEventFactory
+
+    from physics_sim import NumpyPhysicsEngine, SimulationConfig, Simulator
+
+    Simulator(SimulationConfig(), NumpyPhysicsEngine(bounds=(12.0, 8.0)))
+    provider_id, args = Config.get("input", "mouse").split(",", 1)
+    provider = MotionEventFactory.get(provider_id)("mouse", args)
+    provider.on_mouse_press(Window, 100, 100, "right", [])
+    provider.on_mouse_release(Window, 100, 100, "right", [])
+    assert provider.touches == {}
+
+
+def check_message_can_be_shown_and_replaced():
+    viewport = _viewport()
+    assert viewport.message_label.opacity == 0
+    viewport.show_message("first")
+    viewport.show_message("second", is_error=True)
+    assert viewport.message_label.text == "second"
+    assert viewport.message_label.opacity == 1
+
+
+def check_hint_shows_and_hides():
+    viewport = _viewport()
+    viewport.set_hint("hello")
+    assert viewport.hint_label.text == "hello"
+    assert viewport.hint_label.opacity == 1
+    viewport.set_hint("")
+    assert viewport.hint_label.opacity == 0
+"""
+
+
+@pytest.fixture(scope="module")
+def results():
+    return run_checks(SCRIPT)
+
+
+@pytest.mark.parametrize("name", check_names(SCRIPT))
+def test_ui(results, name):
+    assert results[name] == "", results[name]

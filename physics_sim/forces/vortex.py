@@ -192,7 +192,7 @@ class VortexForce(Force):
             return False
 
 
-@njit
+@njit(cache=True)
 def _compute_vortex_force(
     positions: np.ndarray,
     center: np.ndarray,

@@ -9,7 +9,7 @@ Split (probe-frozen against the current engine):
   types `[Ball, RectangleObstacle, CircleObstacle]`; fresh-engine defaults
   (`is_paused()` False, `friction_enabled` True) and the empty surface
   (inventory [], render [], counts {}) for BOTH dimensions; remove-unknown-id
-  silent no-op; `clear()`; `bvh=False`; paused step as a bit-exact no-op; and
+  silent no-op; `clear()`; paused step as a bit-exact no-op; and
   a 20-ball drift grid in 2D (storage growth beyond the initial capacity).
 - RED today:
   * `engine.dimensions` does not exist yet in EITHER dimension — must become
@@ -127,14 +127,6 @@ def test_clear_empties_engine():
     engine.clear()
     assert engine.get_inventory_data() == []
     assert engine.get_entity_counts_by_type() == {}
-
-
-def test_bvh_false_constructs_and_steps():
-    engine = NumpyPhysicsEngine(bounds=BOUNDS_2D, bvh=False)
-    engine.add_entity(_ball("b1", (5.0, 5.0), (1.0, 0.0)))
-    engine.step(DT)
-    state = _state_of(engine, "b1")
-    assert np.allclose(state["position"], (5.1, 5.0), rtol=RTOL, atol=ATOL)
 
 
 def test_paused_step_is_bitexact_noop():

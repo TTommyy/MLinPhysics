@@ -26,6 +26,9 @@ env/
 ENV/
 .venv
 
+# Local settings, see env.example
+.env
+
 # IDE
 .vscode/
 .idea/
@@ -43,3 +46,6 @@ htmlcov/
 Thumbs.db
 
 .cursor
+
+# Brainstorming mockups
+.superpowers/

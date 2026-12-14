@@ -1,396 +1,302 @@
+"""Coordinate grid: lines drawn by a shader, so they stay sharp at any angle."""
+
 import math
 
-from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle, Triangle
+import numpy as np
+from kivy.graphics import Color, InstructionGroup, Rectangle
+from kivy.graphics.vertex_instructions import RoundedRectangle
 
 from physics_sim.ui.utils import format_number
+from physics_sim.view_styles import GRID_STYLES
 
+from ._quad_mesh import QuadMesh
 
-def _rgb(c: tuple[int, int, int], a: float = 1.0) -> tuple[float, float, float, float]:
-    return (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, a)
+LABEL_COLOR = (0.32, 0.35, 0.41, 1.0)
+AXIS_COLORS = {
+    "X": (0.75, 0.22, 0.22, 1.0),
+    "Y": (0.13, 0.52, 0.28, 1.0),
+    "Z": (0.18, 0.36, 0.78, 1.0),
+}
+
+_FIELDS = [
+    ("projected", 3),  # screen x and y, and 1 / perspective factor
+    ("place", 2),  # coordinates on the surface
+    ("extent", 2),  # size of the surface
+    ("fill", 4),
+]
+_VERTEX_SHADER = """
+$HEADER$
+attribute vec3 vProjected;
+attribute vec2 vPlace;
+attribute vec2 vExtent;
+attribute vec4 vFill;
+varying vec2 place;
+varying vec2 extent;
+varying vec4 fill;
+
+void main() {
+    place = vPlace;
+    extent = vExtent;
+    fill = vFill;
+    // Scaling by the depth makes the GPU apply perspective to ``place``
+    vec4 position = vec4(vProjected.xy, 0.0, 1.0);
+    gl_Position = projection_mat * modelview_mat * position * vProjected.z;
+}
+"""
+_FRAGMENT_SHADER = """
+#ifdef GL_ES
+#extension GL_OES_standard_derivatives : enable
+#endif
+$HEADER$
+varying vec2 place;
+varying vec2 extent;
+varying vec4 fill;
+uniform float style;  // 0 ruled, 1 dots, 2 minimal, negative for no grid
+uniform float spacing;
+
+const vec3 INK = vec3(0.30, 0.36, 0.46);
+
+void paint(inout vec4 color, float amount) {
+    float opacity = amount + color.a * (1.0 - amount);
+    vec3 blended = INK * amount + color.rgb * color.a * (1.0 - amount);
+    color = vec4(blended / max(opacity, 1e-4), opacity);
+}
+
+// Coverage of lines ``gap`` apart and ``width`` pixels wide
+float lines(float gap, float width) {
+    vec2 at = place / gap;
+    vec2 per_pixel = fwidth(at);
+    vec2 distance = abs(fract(at - 0.5) - 0.5) / per_pixel;
+    vec2 covered = clamp(0.5 * width + 0.5 - distance, 0.0, 1.0);
+    covered *= clamp(1.3 - 3.0 * per_pixel, 0.0, 1.0);  // fade before they merge
+    return max(covered.x, covered.y);
+}
+
+float dots() {
+    vec2 at = place / spacing;
+    vec2 per_pixel = fwidth(at);
+    vec2 offset = (fract(at - 0.5) - 0.5) / per_pixel;
+    vec2 from_major = 2.0 * abs(fract(0.5 * at - 0.5) - 0.5);
+    float major = step(max(from_major.x, from_major.y), 0.5);
+    float covered = clamp(mix(1.1, 1.9, major) - length(offset) + 0.5, 0.0, 1.0);
+    float fade = clamp(1.4 - 5.0 * max(per_pixel.x, per_pixel.y), 0.0, 1.0);
+    return covered * mix(0.45, 0.70, major) * fade;
+}
+
+float border() {
+    vec2 pixel = fwidth(place);
+    vec2 from_edge = min(abs(place), abs(place - extent)) / pixel;
+    vec2 covered = clamp(1.4 - from_edge, 0.0, 1.0);
+    bvec2 low = greaterThan(place, -pixel);
+    bvec2 high = lessThan(place, extent + pixel);
+    return max(low.y && high.y ? covered.x : 0.0, low.x && high.x ? covered.y : 0.0);
+}
+
+void main() {
+    bool inside = all(greaterThanEqual(place, vec2(0.0))) && all(lessThanEqual(place, extent));
+    float strength = inside ? 1.0 : 0.45;
+    vec4 color = fill;
+    if (style > 1.5) {
+        paint(color, strength * 0.10 * lines(spacing, 1.0));
+        paint(color, strength * 0.16 * lines(2.0 * spacing, 1.0));
+    } else if (style > 0.5) {
+        paint(color, strength * dots());
+    } else if (style > -0.5) {
+        paint(color, strength * 0.09 * lines(0.5 * spacing, 1.0));
+        paint(color, strength * 0.17 * lines(spacing, 1.0));
+        paint(color, strength * 0.24 * lines(2.0 * spacing, 1.5));
+    }
+    paint(color, 0.55 * border());
+    gl_FragColor = color;
+}
+"""
+_FLOOR_FILL = (0.992, 0.994, 0.998, 1.0)
+_WALL_FILL = (0.965, 0.970, 0.980, 1.0)
 
 
 class GridRendererMixin:
     """Mixin for rendering coordinate grid and axis labels in 2D and 3D."""
 
-    _GRID_MAJOR_INTERVAL: int = 2
     _GRID_TARGET_PIXELS: int = 50
-    _MINOR_GRID_COLOR: tuple[int, int, int] = (225, 225, 225)
-    _MAJOR_GRID_COLOR: tuple[int, int, int] = (190, 190, 190)
-    _AXIS_COLOR: tuple[int, int, int] = (100, 100, 100)
-    _ORIGIN_COLOR: tuple[int, int, int] = (80, 80, 255)
-    _LABEL_COLOR: tuple[int, int, int] = (60, 60, 60)
-    _MINOR_GRID_WIDTH: float = 1.0
-    _MAJOR_GRID_WIDTH: float = 1.2
-    _AXIS_WIDTH: float = 1.6
-    _ORIGIN_RADIUS_PX: float = 4.0
-    _LABEL_FONT_SIZE: float = 10
+    _LABEL_INTERVAL: int = 2  # in grid lines
+    _LABEL_FONT_SIZE: float = 13
 
     grid_group: InstructionGroup
+    labels_group: InstructionGroup
 
-    def _init_grid_renderer(self) -> None:
-        self._grid_cache_key: tuple | str | None = None
+    def _init_grid_renderer(self, style: str) -> None:
+        self._grid_style = float(GRID_STYLES.index(style))
+        self._grid_mesh = QuadMesh(_FIELDS, _VERTEX_SHADER, _FRAGMENT_SHADER)
+        self.grid_group.add(self._grid_mesh.instructions)
+        self._grid_cache_key: tuple | None = None
 
     def invalidate_grid(self) -> None:
-        """Force the grid (and grid sample points) to be rebuilt."""
+        """Force the grid to be rebuilt."""
         self._grid_cache_key = None
-        self._grid_sample_points = None
+
+    def clear_grid(self) -> None:
+        self._grid_mesh.clear()
+        self.labels_group.clear()
+        self.invalidate_grid()
 
     def render_grid(self, base_spacing: int = 1) -> None:
-        """Render coordinate grid with major/minor lines and labels."""
-        if self.region.width <= 0 or self.region.height <= 0:
+        """Render the grid with labels. Only does work after something changed."""
+        region = self.region
+        if region.width <= 0 or region.height <= 0:
             return
-
-        if getattr(self, "dimensions", 2) == 3:
-            self._render_grid_3d(base_spacing)
+        key = (
+            self.dimensions, self.show_grid, base_spacing,
+            region.left, region.right, region.bottom, region.top,
+            self.sim_width, self.sim_height, self.sim_depth,
+            self.pixels_per_unit, self.camera_azimuth, self.camera_elevation,
+        )  # fmt: skip
+        if key == self._grid_cache_key:
             return
-
-        if not self.show_grid:
-            if self._grid_cache_key != "hidden_2d":
-                self.grid_group.clear()
-                self._grid_cache_key = "hidden_2d"
-            return
+        self._grid_cache_key = key
 
         spacing = self._calculate_grid_spacing(base_spacing)
-        key = (
-            2,
-            float(self.scale),
-            float(self.region.left),
-            float(self.region.right),
-            float(self.region.bottom),
-            float(self.region.top),
-            float(spacing),
+        self._grid_mesh.set_uniforms(
+            style=self._grid_style if self.show_grid else -1.0, spacing=spacing
         )
-        if key == self._grid_cache_key:
-            return
-        self._grid_cache_key = key
-        self._build_grid_2d(spacing)
-
-    def _render_grid_3d(self, base_spacing: int = 1) -> None:
-        spacing = self._calculate_grid_spacing_3d(base_spacing)
-        key = (
-            3,
-            bool(self.show_grid),
-            float(self._scale_3d),
-            float(self.camera_azimuth),
-            float(self.camera_elevation),
-            float(self.region.left),
-            float(self.region.right),
-            float(self.region.bottom),
-            float(self.region.top),
-            float(self.sim_width),
-            float(self.sim_height),
-            float(self.sim_depth),
-            float(spacing),
-        )
-        if key == self._grid_cache_key:
-            return
-        self._grid_cache_key = key
-        self._build_grid_3d(spacing)
-
-    def _build_grid_2d(self, spacing: float) -> None:
-        group = self.grid_group
-        group.clear()
-
-        minor_v, major_v, labels_v = self._collect_vertical_lines(
-            spacing, self._GRID_MAJOR_INTERVAL
-        )
-        minor_h, major_h, labels_h = self._collect_horizontal_lines(
-            spacing, self._GRID_MAJOR_INTERVAL
-        )
-
-        def add_segments(points: list[tuple[float, float]], color, width) -> None:
-            if not points:
-                return
-            group.add(Color(*_rgb(color)))
-            for i in range(0, len(points) - 1, 2):
-                (x0, y0), (x1, y1) = points[i], points[i + 1]
-                group.add(Line(points=[x0, y0, x1, y1], width=width))
-
-        add_segments(minor_v + minor_h, self._MINOR_GRID_COLOR, self._MINOR_GRID_WIDTH)
-        add_segments(major_v + major_h, self._MAJOR_GRID_COLOR, self._MAJOR_GRID_WIDTH)
-
-        screen_x_axis = self.physics_to_screen_x(0)
-        screen_y_axis = self.physics_to_screen_y(0)
-        axes: list[tuple[float, float]] = []
-        if self.region.left <= screen_x_axis <= self.region.right:
-            axes += [
-                (screen_x_axis, self.region.bottom),
-                (screen_x_axis, self.region.top),
-            ]
-        if self.region.bottom <= screen_y_axis <= self.region.top:
-            axes += [
-                (self.region.left, screen_y_axis),
-                (self.region.right, screen_y_axis),
-            ]
-        add_segments(axes, self._AXIS_COLOR, self._AXIS_WIDTH)
-
-        if (
-            self.region.left <= screen_x_axis <= self.region.right
-            and self.region.bottom <= screen_y_axis <= self.region.top
-        ):
-            r = self._ORIGIN_RADIUS_PX
-            group.add(Color(*_rgb(self._ORIGIN_COLOR)))
-            group.add(
-                Ellipse(pos=(screen_x_axis - r, screen_y_axis - r), size=(2 * r, 2 * r))
-            )
-
-        label_color = _rgb(self._LABEL_COLOR)
-        group.add(Color(1, 1, 1, 1))
-        for text, x, y in labels_v + labels_h:
-            texture = self._text_cache.get(
-                text, self._LABEL_FONT_SIZE, label_color, True
-            )
-            group.add(Rectangle(texture=texture, size=texture.size, pos=(x, y)))
-
-    def _build_grid_3d(self, spacing: float) -> None:
-        group = self.grid_group
-        group.clear()
-
-        w, h, d = self.sim_width, self.sim_height, self.sim_depth
-        corners = [
-            (0.0, 0.0, 0.0),
-            (w, 0.0, 0.0),
-            (w, h, 0.0),
-            (0.0, h, 0.0),
-            (0.0, 0.0, d),
-            (w, 0.0, d),
-            (w, h, d),
-            (0.0, h, d),
-        ]
-        proj = [self.project_3d(cx, cy, cz) for cx, cy, cz in corners]
-
-        # Shaded floor quad (z = 0)
-        p0, p1, p2, p3 = proj[0], proj[1], proj[2], proj[3]
-        group.add(Color(0.985, 0.985, 0.992, 1.0))
-        group.add(Triangle(points=[p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]]))
-        group.add(Triangle(points=[p0[0], p0[1], p2[0], p2[1], p3[0], p3[1]]))
-
-        if self.show_grid:
-            # Ground plane grid lines (z = 0)
-            nx = int(math.floor(w / spacing))
-            ny = int(math.floor(h / spacing))
-
-            for ix in range(1, nx + 1):
-                xv = ix * spacing
-                if xv >= w - 1e-6:
-                    continue
-                is_maj = self._is_major(xv, spacing, self._GRID_MAJOR_INTERVAL)
-                col = self._MAJOR_GRID_COLOR if is_maj else self._MINOR_GRID_COLOR
-                lw = 1.15 if is_maj else 0.85
-                sx0, sy0, _, _ = self.project_3d(xv, 0.0, 0.0)
-                sx1, sy1, _, _ = self.project_3d(xv, h, 0.0)
-                group.add(Color(*_rgb(col)))
-                group.add(Line(points=[sx0, sy0, sx1, sy1], width=lw))
-
-            for iy in range(1, ny + 1):
-                yv = iy * spacing
-                if yv >= h - 1e-6:
-                    continue
-                is_maj = self._is_major(yv, spacing, self._GRID_MAJOR_INTERVAL)
-                col = self._MAJOR_GRID_COLOR if is_maj else self._MINOR_GRID_COLOR
-                lw = 1.15 if is_maj else 0.85
-                sx0, sy0, _, _ = self.project_3d(0.0, yv, 0.0)
-                sx1, sy1, _, _ = self.project_3d(w, yv, 0.0)
-                group.add(Color(*_rgb(col)))
-                group.add(Line(points=[sx0, sy0, sx1, sy1], width=lw))
-
-        # 3D Bounding Box Wireframe (12 edges)
-        edges = [
-            (0, 1), (1, 2), (2, 3), (3, 0),  # bottom
-            (4, 5), (5, 6), (6, 7), (7, 4),  # top
-            (0, 4), (1, 5), (2, 6), (3, 7),  # verticals
-        ]
-        # Determine furthest corner to style back edges lighter
-        depths = [p[2] for p in proj]
-        max_depth_idx = int(max(range(8), key=lambda k: depths[k]))
-
-        for a, b in edges:
-            is_back = a == max_depth_idx or b == max_depth_idx
-            if is_back:
-                group.add(Color(0.68, 0.70, 0.75, 0.85))
-                group.add(
-                    Line(
-                        points=[proj[a][0], proj[a][1], proj[b][0], proj[b][1]],
-                        width=1.0,
-                    )
-                )
-            else:
-                group.add(Color(0.38, 0.40, 0.46, 1.0))
-                group.add(
-                    Line(
-                        points=[proj[a][0], proj[a][1], proj[b][0], proj[b][1]],
-                        width=1.3,
-                    )
-                )
-
-        if not self.show_grid:
-            return
-
-        # Colored X, Y, Z axes at origin (0, 0, 0)
-        ox, oy, _, _ = proj[0]
-        xx, xy, _, _ = proj[1]
-        yx, yy, _, _ = proj[3]
-        zx, zy, _, _ = proj[4]
-
-        group.add(Color(0.82, 0.22, 0.22, 1.0))
-        group.add(Line(points=[ox, oy, xx, xy], width=2.0))
-        group.add(Color(0.18, 0.65, 0.30, 1.0))
-        group.add(Line(points=[ox, oy, yx, yy], width=2.0))
-        group.add(Color(0.20, 0.38, 0.85, 1.0))
-        group.add(Line(points=[ox, oy, zx, zy], width=2.0))
-
-        r = self._ORIGIN_RADIUS_PX
-        group.add(Color(*_rgb(self._ORIGIN_COLOR)))
-        group.add(Ellipse(pos=(ox - r, oy - r), size=(2 * r, 2 * r)))
-
-        # Axis labels ("X", "Y", "Z") and endpoint dimensions
-        axis_labels = [
-            (f"X ({format_number(w)})", xx + 4, xy - 6, (0.75, 0.15, 0.15, 1.0)),
-            (f"Y ({format_number(h)})", yx + 4, yy + 2, (0.12, 0.55, 0.22, 1.0)),
-            (f"Z ({format_number(d)})", zx - 18, zy + 4, (0.15, 0.30, 0.78, 1.0)),
-        ]
-        group.add(Color(1, 1, 1, 1))
-        for text, lx, ly, col in axis_labels:
-            texture = self._text_cache.get(text, self._LABEL_FONT_SIZE + 1, col, True)
-            group.add(Rectangle(texture=texture, size=texture.size, pos=(lx, ly)))
-
-    def _calculate_grid_spacing_3d(self, base_spacing: float) -> float:
-        pixels_per_unit = max(getattr(self, "_scale_3d", 10.0), 1e-9)
-        ideal_spacing = self._GRID_TARGET_PIXELS / pixels_per_unit
-        magnitude = 10 ** math.floor(math.log10(ideal_spacing))
-        normalized = ideal_spacing / magnitude
-        if normalized < 1.5:
-            nice_spacing = 1 * magnitude
-        elif normalized < 3.5:
-            nice_spacing = 2 * magnitude
-        elif normalized < 7.5:
-            nice_spacing = 5 * magnitude
+        self.labels_group.clear()
+        if self.dimensions == 3:
+            self._grid_mesh.draw(self._surfaces_3d())
+            if self.show_grid:
+                self._add_labels_3d(spacing * self._LABEL_INTERVAL)
         else:
-            nice_spacing = 10 * magnitude
-        return max(nice_spacing, base_spacing)
+            self._grid_mesh.draw(self._surface_2d())
+            if self.show_grid:
+                self._add_labels_2d(spacing * self._LABEL_INTERVAL)
 
     def _calculate_grid_spacing(self, base_spacing: float) -> float:
-        """Calculate adaptive grid spacing based on zoom level."""
-        pixels_per_unit = max(self.scale, 1e-9)
-        ideal_spacing = self._GRID_TARGET_PIXELS / pixels_per_unit
+        """Round spacing (1, 2 or 5 times a power of 10) that fits the zoom level."""
+        ideal_spacing = self._GRID_TARGET_PIXELS / max(self.pixels_per_unit, 1e-9)
         magnitude = 10 ** math.floor(math.log10(ideal_spacing))
         normalized = ideal_spacing / magnitude
-
         if normalized < 1.5:
-            nice_spacing = 1 * magnitude
+            factor = 1
         elif normalized < 3.5:
-            nice_spacing = 2 * magnitude
+            factor = 2
         elif normalized < 7.5:
-            nice_spacing = 5 * magnitude
+            factor = 5
         else:
-            nice_spacing = 10 * magnitude
+            factor = 10
+        return max(factor * magnitude, base_spacing)
 
-        return max(nice_spacing, base_spacing)
+    # ------------------------------------------------------------------ surfaces
+    def _surface_2d(self) -> np.ndarray:
+        region = self.region
+        corners = np.array([
+            (region.left, region.bottom), (region.right, region.bottom),
+            (region.right, region.top), (region.left, region.top),
+        ], dtype=np.float64)  # fmt: skip
+        quad = self._grid_mesh.new_quads(1)
+        quad["projected"][0, :, :2] = corners
+        quad["projected"][0, :, 2] = 1.0
+        quad["place"][0, :, 0] = self.screen_to_physics_x(corners[:, 0])
+        quad["place"][0, :, 1] = self.screen_to_physics_y(corners[:, 1])
+        quad["extent"] = (self.sim_width, self.sim_height)
+        return quad
+
+    def _surfaces_3d(self) -> np.ndarray:
+        """The floor and the two walls on the far side of the box."""
+        w, h, d = self.sim_width, self.sim_height, self.sim_depth
+        far_x = 0.0 if self._cam_dir[0] > 0 else w
+        far_y = 0.0 if self._cam_dir[1] > 0 else h
+        unit = np.array([(0, 0), (1, 0), (1, 1), (0, 1)], dtype=np.float64)
+        surfaces = [
+            (unit * (h, d), lambda a, b: (far_x, a, b), (h, d), _WALL_FILL),
+            (unit * (w, d), lambda a, b: (a, far_y, b), (w, d), _WALL_FILL),
+            (unit * (w, h), lambda a, b: (a, b, 0.0), (w, h), _FLOOR_FILL),
+        ]
+        quads = self._grid_mesh.new_quads(len(surfaces))
+        for quad, (places, to_world, extent, fill) in zip(quads, surfaces):
+            projected = self.project_points_3d(np.array([to_world(*p) for p in places]))
+            quad["projected"][:, :2] = projected[:, :2]
+            quad["projected"][:, 2] = 1.0 / projected[:, 3]
+            quad["place"] = places
+            quad["extent"] = extent
+            quad["fill"] = fill
+        return quads
+
+    # ------------------------------------------------------------------ labels
+    def _add_label(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        anchor_x: float = 0.5,
+        size: float | None = None,
+        color: tuple[float, float, float, float] = LABEL_COLOR,
+        bold: bool = False,
+        backing: bool = False,
+    ) -> None:
+        """Text with its left (0), center (0.5) or right (1) edge at ``x``."""
+        texture = self._text_cache.get(text, size or self._LABEL_FONT_SIZE, color, bold)
+        left = round(x - texture.width * anchor_x)
+        if self.dimensions == 2:
+            rightmost = self.region.right - texture.width - 3
+            left = max(self.region.left + 3, min(left, rightmost))
+        bottom = round(y - texture.height / 2)
+        if backing:
+            self.labels_group.add(Color(1, 1, 1, 0.82))
+            self.labels_group.add(
+                RoundedRectangle(
+                    pos=(left - 3, bottom), size=(texture.width + 6, texture.height), radius=[4]
+                )
+            )
+        self.labels_group.add(Color(1, 1, 1, 1))
+        self.labels_group.add(
+            Rectangle(texture=texture, size=texture.size, pos=(left, bottom))
+        )
 
     @staticmethod
-    def _is_major(value: float, spacing: float, major_interval: int) -> bool:
-        step = spacing * major_interval
-        ratio = value / step
-        return abs(ratio - round(ratio)) < 1e-6
+    def _label_values(size: float, interval: float) -> list[float]:
+        return [i * interval for i in range(int(size / interval + 1e-6) + 1)]
 
-    def _collect_vertical_lines(self, spacing: float, major_interval: int):
-        minor_lines: list[tuple[float, float]] = []
-        major_lines: list[tuple[float, float]] = []
-        labels: list[tuple[str, float, float]] = []
+    def _add_labels_2d(self, interval: float) -> None:
+        # Labels go outside the simulation area if there is room, else just inside it
+        left, bottom = self.physics_to_screen_x(0.0), self.physics_to_screen_y(0.0)
+        room_below = bottom - self.region.bottom > 26
+        room_left = left - self.region.left > 52
+        for x in self._label_values(self.sim_width, interval):
+            if room_below:
+                self._add_label(format_number(x), self.physics_to_screen_x(x), bottom - 14)
+            elif x > 0 and x < self.sim_width - 1e-6:
+                self._add_label(
+                    format_number(x), self.physics_to_screen_x(x), bottom + 13, backing=True
+                )
+        for y in self._label_values(self.sim_height, interval):
+            if room_left:
+                self._add_label(format_number(y), left - 9, self.physics_to_screen_y(y), 1.0)
+            elif y > 0 and y < self.sim_height - 1e-6:
+                self._add_label(
+                    format_number(y), left + 7, self.physics_to_screen_y(y), 0.0, backing=True
+                )
 
-        i_min = math.floor(self.screen_to_physics_x(self.region.left) / spacing)
-        i_max = math.ceil(self.screen_to_physics_x(self.region.right) / spacing)
-        screen_y_axis = self.physics_to_screen_y(0)
-        axis_visible = self.region.bottom <= screen_y_axis <= self.region.top
+    def _add_labels_3d(self, interval: float) -> None:
+        w, h, d = self.sim_width, self.sim_height, self.sim_depth
+        near_x = w if self._cam_dir[0] > 0 else 0.0
+        near_y = h if self._cam_dir[1] > 0 else 0.0
+        self._label_floor_edge("X", w, interval, lambda x: (x, near_y, 0.0))
+        self._label_floor_edge("Y", h, interval, lambda y: (near_x, y, 0.0))
 
-        for i in range(i_min, i_max + 1):
-            x = i * spacing
-            screen_x = self.physics_to_screen_x(x)
-            if not (self.region.left <= screen_x <= self.region.right) or i == 0:
-                continue
-            if self._is_major(x, spacing, major_interval):
-                major_lines += [
-                    (screen_x, self.region.bottom),
-                    (screen_x, self.region.top),
-                ]
-                label_y = screen_y_axis - 16 if axis_visible else self.region.bottom + 4
-                label_y = max(label_y, self.region.bottom + 2)
-                labels.append((format_number(x), screen_x + 2, label_y))
-            else:
-                minor_lines += [
-                    (screen_x, self.region.bottom),
-                    (screen_x, self.region.top),
-                ]
-        return minor_lines, major_lines, labels
+        # Heights go on whichever outer upright edge is farther right on screen
+        edges = [(near_x, h - near_y), (w - near_x, near_y)]
+        edge = max(edges, key=lambda e: self.project_3d(*e, 0.0)[0])
+        for z in self._label_values(d, interval)[1:]:
+            x, y = self.project_3d(*edge, z)[:2]
+            self._add_label(format_number(z), x + 10, y, 0.0)
+        x, y = self.project_3d(*edge, d / 2)[:2]
+        self._add_label("Z", x + 62, y, size=17, color=AXIS_COLORS["Z"], bold=True)
 
-    def _collect_horizontal_lines(self, spacing: float, major_interval: int):
-        minor_lines: list[tuple[float, float]] = []
-        major_lines: list[tuple[float, float]] = []
-        labels: list[tuple[str, float, float]] = []
-
-        j_min = math.floor(self.screen_to_physics_y(self.region.bottom) / spacing)
-        j_max = math.ceil(self.screen_to_physics_y(self.region.top) / spacing)
-        screen_x_axis = self.physics_to_screen_x(0)
-        axis_visible = self.region.left <= screen_x_axis <= self.region.right
-
-        for j in range(j_min, j_max + 1):
-            y = j * spacing
-            screen_y = self.physics_to_screen_y(y)
-            if not (self.region.bottom <= screen_y <= self.region.top) or j == 0:
-                continue
-            if self._is_major(y, spacing, major_interval):
-                major_lines += [
-                    (self.region.left, screen_y),
-                    (self.region.right, screen_y),
-                ]
-                label_x = screen_x_axis + 4 if axis_visible else self.region.left + 4
-                labels.append((format_number(y), label_x, screen_y + 2))
-            else:
-                minor_lines += [
-                    (self.region.left, screen_y),
-                    (self.region.right, screen_y),
-                ]
-        return minor_lines, major_lines, labels
-
-    def get_grid_sample_points(
-        self, include_minor: bool = True, custom_spacing: float | None = None
-    ) -> list[tuple[float, ...]]:
-        if self._grid_sample_points:
-            return self._grid_sample_points
-        if self.region.width <= 0 or self.region.height <= 0:
-            return []
-
-        if getattr(self, "dimensions", 2) == 3:
-            nx, ny, nz = 5, 4, 4
-            xs = [self.sim_width * (i + 0.5) / nx for i in range(nx)]
-            ys = [self.sim_height * (j + 0.5) / ny for j in range(ny)]
-            zs = [self.sim_depth * (k + 0.5) / nz for k in range(nz)]
-            points_3d = [(x, y, z) for x in xs for y in ys for z in zs]
-            self._grid_sample_points = points_3d
-            return points_3d
-
-        spacing = (
-            max(self._calculate_grid_spacing(1), custom_spacing)
-            if custom_spacing is not None
-            else self._calculate_grid_spacing(1)
-        )
-        major_interval = self._GRID_MAJOR_INTERVAL
-
-        i_min = math.ceil(self.screen_to_physics_x(self.region.left) / spacing)
-        i_max = math.floor(self.screen_to_physics_x(self.region.right) / spacing)
-        j_min = math.ceil(self.screen_to_physics_y(self.region.bottom) / spacing)
-        j_max = math.floor(self.screen_to_physics_y(self.region.top) / spacing)
-
-        points: list[tuple[float, float]] = []
-        for i in range(i_min, i_max + 1):
-            x = i * spacing
-            if not include_minor and not self._is_major(x, spacing, major_interval):
-                continue
-            for j in range(j_min, j_max + 1):
-                y = j * spacing
-                if not include_minor and not self._is_major(y, spacing, major_interval):
-                    continue
-                points.append((x, y))
-
-        self._grid_sample_points = points
-        return points
+    def _label_floor_edge(self, name: str, size: float, interval: float, to_world) -> None:
+        floor_center = self.project_3d(self.sim_width / 2, self.sim_height / 2, 0.0)[:2]
+        middle = np.array(self.project_3d(*to_world(size / 2))[:2])
+        outwards = middle - floor_center
+        outwards /= max(np.hypot(*outwards), 1e-6)
+        for value in self._label_values(size, interval):
+            x, y = np.array(self.project_3d(*to_world(value))[:2]) + outwards * (24, 18)
+            self._add_label(format_number(value), x, y)
+        x, y = middle + outwards * (58, 46)
+        self._add_label(name, x, y, size=17, color=AXIS_COLORS[name], bold=True)

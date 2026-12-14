@@ -10,6 +10,7 @@ from physics_sim.rendering import KivyRenderer
 from physics_sim.scene.geometry import is_click
 from physics_sim.textures import EntityTextures
 from physics_sim.ui.widgets import BackgroundMixin
+from physics_sim.view_styles import ViewStyles
 
 MESSAGE_SECONDS = 4.0
 OVERLAY_BG = (32, 38, 44)
@@ -44,6 +45,7 @@ class ViewportSection(StencilView):
         sim_depth: float | None = None,
         dimensions: int = 2,
         textures: EntityTextures | None = None,
+        view: ViewStyles | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -61,6 +63,7 @@ class ViewportSection(StencilView):
             sim_depth=sim_depth,
             dimensions=dimensions,
             textures=textures,
+            view=view,
         )
         self.canvas.add(self.renderer.instructions)
 

@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from physics_sim.textures import EntityTextures
+from physics_sim.view_styles import ViewStyles
 
 
 @dataclass
@@ -12,6 +13,7 @@ class SimulationConfig:
     screen_height: int = 800
     window_title: str = "Simulator"
     textures: EntityTextures = field(default_factory=EntityTextures.from_env)
+    view: ViewStyles = field(default_factory=ViewStyles.from_env)
 
     # Layout percentages
     control_panel_width_pct: float = 0.20

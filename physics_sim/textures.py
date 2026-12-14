@@ -7,13 +7,11 @@ A map has four channels, each 0..1:
 - opacity
 """
 
-import logging
-import os
 from dataclasses import dataclass, fields
 
 import numpy as np
 
-logger = logging.getLogger(__name__)
+from physics_sim.env_choice import check_choice, choice_from_env
 
 TEXTURE_STYLES = ("flat", "matte", "glossy", "glass")
 DEFAULT_STYLE = "matte"
@@ -41,27 +39,17 @@ class EntityTextures:
 
     def __post_init__(self):
         for field in fields(self):
-            style = getattr(self, field.name)
-            if style not in TEXTURE_STYLES:
-                raise ValueError(
-                    f"Unknown {field.name} texture {style!r}, "
-                    f"expected one of: {', '.join(TEXTURE_STYLES)}"
-                )
+            check_choice(
+                f"{field.name} texture", getattr(self, field.name), TEXTURE_STYLES
+            )
 
     @classmethod
     def from_env(cls) -> "EntityTextures":
         """Read the styles from the environment. Unknown ones are logged and ignored."""
-        styles = {}
-        for name, variable in TEXTURE_ENV_VARS.items():
-            style = os.environ.get(variable, "").strip().lower()
-            if style in TEXTURE_STYLES:
-                styles[name] = style
-            elif style:
-                logger.warning(
-                    "%s=%r isn't a texture, using %s. Available: %s",
-                    variable, style, DEFAULT_STYLE, ", ".join(TEXTURE_STYLES),
-                )  # fmt: skip
-        return cls(**styles)
+        return cls(**{
+            name: choice_from_env(variable, TEXTURE_STYLES, DEFAULT_STYLE)
+            for name, variable in TEXTURE_ENV_VARS.items()
+        })
 
 
 def _smoothstep(start: float, end: float, x: np.ndarray) -> np.ndarray:

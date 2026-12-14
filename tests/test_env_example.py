@@ -5,6 +5,7 @@ from pathlib import Path
 
 from physics_sim.paths import AUTHOR_ENV_VAR, DEFAULT_AUTHOR, DEFAULT_HOME, HOME_ENV_VAR
 from physics_sim.textures import TEXTURE_ENV_VARS, EntityTextures
+from physics_sim.view_styles import VIEW_ENV_VARS, ViewStyles
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -27,4 +28,6 @@ def test_shows_the_defaults():
     defaults = {HOME_ENV_VAR: DEFAULT_HOME, AUTHOR_ENV_VAR: DEFAULT_AUTHOR}
     for field, variable in TEXTURE_ENV_VARS.items():
         defaults[variable] = getattr(EntityTextures(), field)
+    for field, variable in VIEW_ENV_VARS.items():
+        defaults[variable] = getattr(ViewStyles(), field)
     assert _example() == defaults

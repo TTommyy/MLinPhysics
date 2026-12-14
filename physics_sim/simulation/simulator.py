@@ -80,6 +80,7 @@ class Simulator(App):
             sim_depth=sim_depth,
             dimensions=init_dim,
             textures=config.textures,
+            view=config.view,
         )
         self.inventory_section = InventoryPanelSection(self.layout.inventory_panel)
         self.force_manager_section = ForceManagerSection(
@@ -105,7 +106,6 @@ class Simulator(App):
         self._energy_timer = 0.0
         self._inventory_timer = 0.0
         self._simulation_time = 0.0
-        self._forces_render_cache: dict | None = None
 
     # ------------------------------------------------------------------ layout
     def _build_root(self) -> BoxLayout:
@@ -285,10 +285,8 @@ class Simulator(App):
         self._simulation_time = 0.0
         self._energy_timer = 0.0
         self._inventory_timer = 0.0
-        self._forces_render_cache = None
 
         self._refresh_inventory()
-        self._refresh_forces_render_cache()
         self._update_status()
         self.on_draw()
 
@@ -316,7 +314,6 @@ class Simulator(App):
     def refresh_after_merge(self) -> None:
         self.force_manager_section.update_active_forces(self.engine.get_forces())
         self._refresh_inventory()
-        self._refresh_forces_render_cache()
         self.on_draw()
 
     def toggle_dimensions(self) -> int:
@@ -354,7 +351,6 @@ class Simulator(App):
             self.force_manager_section.update_active_forces(
                 self.engine.get_forces()
             )
-            self._refresh_forces_render_cache()
             self._inventory_timer = 0.0
 
         self.on_draw()
@@ -376,18 +372,6 @@ class Simulator(App):
         )
         self.inventory_section.render_with_data(data)
 
-    def _refresh_forces_render_cache(self):
-        renderer = self.viewport_section.renderer
-        if not renderer.show_forces:
-            self._forces_render_cache = None
-            return
-        d = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
-        points_list = renderer.get_grid_sample_points()
-        sample_points = np.asarray(points_list, dtype=np.float64).reshape(-1, d)
-        self._forces_render_cache = self.engine.get_forces_render_data(
-            sample_points
-        )
-
     def _update_status(self):
         self.control_section.update_status(
             self.add_mode, self.engine.is_paused(), self.scene.is_editing
@@ -401,12 +385,7 @@ class Simulator(App):
         else:
             renderer.selected_entity_ids = {selected} if selected else set()
 
-        if renderer.show_forces and (
-            self._forces_render_cache is None or not renderer._grid_sample_points
-        ):
-            self._refresh_forces_render_cache()
-        renderer.render_forces_data(self._forces_render_cache)
-
+        renderer.render_force_field(self.engine.get_forces_render_data)
         render_data = self.engine.get_render_data()
         self.viewport_section.render_with_data(render_data)
 
@@ -466,7 +445,6 @@ class Simulator(App):
         self.on_mouse_press(x, y, button, [])
 
     def _on_camera_changed(self):
-        self._refresh_forces_render_cache()
         self.on_draw()
 
     def on_mouse_press(self, x: float, y: float, button="left", modifiers=None):
@@ -629,7 +607,6 @@ class Simulator(App):
         self.control_section.display_controls.set_forces_enabled(
             renderer.show_forces
         )
-        self._refresh_forces_render_cache()
 
     def _on_entity_editor_save(self, params: dict):
         logger.info("Saving entity from editor")
@@ -693,7 +670,6 @@ class Simulator(App):
                     break
 
         self.force_manager_section.update_active_forces(self.engine.get_forces())
-        self._refresh_forces_render_cache()
 
     def _on_force_params_update(self, force_instance, params: dict):
         force_name = type(force_instance).__name__
@@ -704,4 +680,3 @@ class Simulator(App):
             logger.error(f"Failed to update force parameters: {force_name}")
 
         self.force_manager_section.update_active_forces(self.engine.get_forces())
-        self._refresh_forces_render_cache()

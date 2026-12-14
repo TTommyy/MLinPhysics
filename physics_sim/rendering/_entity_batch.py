@@ -5,7 +5,6 @@ and textures it, which also lets it wrap the rotation pattern around a ball.
 """
 
 import numpy as np
-from kivy.graphics import Mesh, RenderContext
 from kivy.graphics.texture import Texture
 
 from physics_sim.textures import (
@@ -16,6 +15,8 @@ from physics_sim.textures import (
     disc_map,
     tile_map,
 )
+
+from ._quad_mesh import CORNERS, QuadMesh
 
 # What the shader draws in a quad
 DISC, TILE, SHADOW, SOLID = range(4)
@@ -36,26 +37,25 @@ _VERTEX_DTYPE = np.dtype([
     ("right", np.float32, 3),
     ("up", np.float32, 3),
     ("towards", np.float32, 3),
+    ("glass", np.float32, 4),  # color and opacity of what is in front of the shape
     ("kind", np.float32),
     ("patterned", np.float32),
     ("selected", np.float32),
     ("corner", np.float32),  # corner radius in pixels
 ])
-_MESH_FORMAT = [
-    (b"vPosition", 2, "float"),
-    (b"vLocal", 2, "float"),
-    (b"vCell", 2, "float"),
-    (b"vTint", 4, "float"),
-    (b"vSize", 2, "float"),
-    (b"vRight", 3, "float"),
-    (b"vUp", 3, "float"),
-    (b"vTowards", 3, "float"),
-    (b"vOptions", 4, "float"),
+# The last four numbers reach the shader together as ``options``
+_MESH_FIELDS = [
+    ("position", 2),
+    ("local", 2),
+    ("cell", 2),
+    ("tint", 4),
+    ("size", 2),
+    ("right", 3),
+    ("up", 3),
+    ("towards", 3),
+    ("glass", 4),
+    ("options", 4),
 ]
-CORNERS = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], dtype=np.float32)
-_QUAD_INDICES = np.array([0, 1, 2, 2, 3, 0])
-# Kivy meshes use 16-bit vertex indices
-MAX_QUADS_PER_MESH = 65536 // 4
 
 _VERTEX_SHADER = """
 $HEADER$
@@ -66,6 +66,7 @@ attribute vec2 vSize;
 attribute vec3 vRight;
 attribute vec3 vUp;
 attribute vec3 vTowards;
+attribute vec4 vGlass;
 attribute vec4 vOptions;
 varying vec2 local;
 varying vec2 cell;
@@ -74,6 +75,7 @@ varying vec2 size;
 varying vec3 right;
 varying vec3 up;
 varying vec3 towards;
+varying vec4 glass;
 varying vec4 options;
 
 void main() {
@@ -84,6 +86,7 @@ void main() {
     right = vRight;
     up = vUp;
     towards = vTowards;
+    glass = vGlass;
     options = vOptions;
     gl_Position = projection_mat * modelview_mat * vec4(vPosition.xy, 0.0, 1.0);
 }
@@ -98,6 +101,7 @@ varying vec2 size;
 varying vec3 right;
 varying vec3 up;
 varying vec3 towards;
+varying vec4 glass;
 varying vec4 options;
 
 const vec3 SELECTION = vec3(1.0, 0.85, 0.0);
@@ -173,6 +177,7 @@ void main() {
     } else {
         gl_FragColor = tint;
     }
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, glass.rgb, glass.a);
 }
 """.replace("DISC_FILL", str(DISC_FILL)).replace("TILE_BORDER", str(TILE_BORDER))
 
@@ -207,33 +212,11 @@ def _build_atlas(textures: EntityTextures) -> Texture:
 
 class EntityBatch:
     def __init__(self, textures: EntityTextures):
-        self.instructions = RenderContext(
-            vs=_VERTEX_SHADER,
-            fs=_FRAGMENT_SHADER,
-            use_parent_projection=True,
-            use_parent_modelview=True,
+        self._mesh = QuadMesh(
+            _MESH_FIELDS, _VERTEX_SHADER, _FRAGMENT_SHADER, _build_atlas(textures)
         )
-        self._atlas = _build_atlas(textures)
-        self._meshes: list[Mesh] = []
-        self._mesh_quads: list[int] = []
+        self.instructions = self._mesh.instructions
 
     def draw(self, quads: np.ndarray) -> None:
         """Show exactly these quads, later ones on top."""
-        chunks = [
-            quads[start : start + MAX_QUADS_PER_MESH]
-            for start in range(0, len(quads), MAX_QUADS_PER_MESH)
-        ]
-        while len(self._meshes) > len(chunks):
-            self.instructions.remove(self._meshes.pop())
-            self._mesh_quads.pop()
-        while len(self._meshes) < len(chunks):
-            mesh = Mesh(fmt=_MESH_FORMAT, mode="triangles", texture=self._atlas)
-            self.instructions.add(mesh)
-            self._meshes.append(mesh)
-            self._mesh_quads.append(0)
-        for i, (mesh, chunk) in enumerate(zip(self._meshes, chunks)):
-            mesh.vertices = np.ascontiguousarray(chunk).view(np.float32).ravel()
-            if self._mesh_quads[i] != len(chunk):
-                first_vertices = 4 * np.arange(len(chunk))[:, None]
-                mesh.indices = (first_vertices + _QUAD_INDICES).astype(np.uint16).ravel()
-                self._mesh_quads[i] = len(chunk)
+        self._mesh.draw(quads)

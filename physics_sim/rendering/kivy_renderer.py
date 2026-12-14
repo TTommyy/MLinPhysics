@@ -6,6 +6,7 @@ from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 
 from physics_sim.core import LayoutRegion, Renderer
 from physics_sim.textures import EntityTextures
+from physics_sim.view_styles import ViewStyles
 
 from ._forces_renderer_mixin import ForcesRendererMixin
 from ._grid_renderer_mixin import GridRendererMixin
@@ -37,6 +38,7 @@ class KivyRenderer(
         sim_depth: float | None = None,
         dimensions: int = 2,
         textures: EntityTextures | None = None,
+        view: ViewStyles | None = None,
     ):
         EventLoop.ensure_window()
         Renderer.__init__(
@@ -71,17 +73,23 @@ class KivyRenderer(
 
         self.instructions = InstructionGroup()
         self.background_group = InstructionGroup()
+        self.below_grid_group = InstructionGroup()
         self.grid_group = InstructionGroup()
         self.forces_group = InstructionGroup()
+        self.labels_group = InstructionGroup()
         self.entities_group = InstructionGroup()
+        self.legend_group = InstructionGroup()
         self.selection_group = InstructionGroup()
         self._selecting = False
         self._selection_circle: tuple[float, float, float] | None = None
         for group in (
             self.background_group,
+            self.below_grid_group,
             self.grid_group,
             self.forces_group,
+            self.labels_group,
             self.entities_group,
+            self.legend_group,
             self.selection_group,
         ):
             self.instructions.add(group)
@@ -94,8 +102,9 @@ class KivyRenderer(
         self._sim_border = Line(rectangle=(0, 0, 0, 0), width=1.2)
 
         self._init_shape_renderer(textures or EntityTextures())
-        self._init_grid_renderer()
-        self._init_forces_renderer()
+        view = view or ViewStyles()
+        self._init_grid_renderer(view.grid)
+        self._init_forces_renderer(view.forces)
         self._rebuild_background_instructions()
         self.set_region(region.x, region.y, region.width, region.height)
 
@@ -271,14 +280,12 @@ class KivyRenderer(
         )
         self._update_camera_basis()
         self.invalidate_grid()
-        self.invalidate_forces()
 
     def zoom_camera(self, factor: float) -> None:
         """Zoom the 3D camera by a multiplicative factor."""
         self.camera_zoom = max(0.35, min(3.5, self.camera_zoom * float(factor)))
         self._update_camera_basis()
         self.invalidate_grid()
-        self.invalidate_forces()
 
     def set_dimensions(
         self,
@@ -337,8 +344,23 @@ class KivyRenderer(
             self._update_camera_basis()
 
         self.invalidate_grid()
-        self.invalidate_forces()
         self._rebuild_selection_group()
+
+    @property
+    def sim_bounds(self) -> np.ndarray:
+        return np.array([self.sim_width, self.sim_height, self.sim_depth][: self.dimensions])
+
+    @property
+    def pixels_per_unit(self) -> float:
+        """Pixels per unit of length, in 3D at the middle of the box."""
+        return self._scale_3d if self.dimensions == 3 else self.scale
+
+    def to_screen(self, points: np.ndarray) -> np.ndarray:
+        """Screen positions (..., 2) of 2D or 3D physics points (..., d)."""
+        if self.dimensions == 3:
+            return self.project_points_3d(points)[..., :2]
+        x, y = points[..., 0], points[..., 1]
+        return np.stack([self.physics_to_screen_x(x), self.physics_to_screen_y(y)], axis=-1)
 
     def physics_to_screen_x(self, x: float) -> float:
         """Convert physics X coordinate to screen coordinate."""
@@ -420,7 +442,6 @@ class KivyRenderer(
     def toggle_grid(self) -> None:
         super().toggle_grid()
         self.invalidate_grid()
-        self._grid_sample_points = None
 
     def toggle_forces(self) -> None:
         super().toggle_forces()
@@ -430,12 +451,9 @@ class KivyRenderer(
     # ------------------------------------------------------------------ drawing
     def clear(self) -> None:
         """Clear all dynamic drawing (grid, forces, entities)."""
-        self.grid_group.clear()
-        self.forces_group.clear()
+        self.clear_grid()
+        self.clear_forces()
         self.clear_entities()
-        self._grid_cache_key = None
-        self._forces_cache_key = None
-        self._grid_sample_points = None
 
     def render_ui(self, ui_elements: list) -> None:
         """UI elements are regular Kivy widgets and render themselves."""

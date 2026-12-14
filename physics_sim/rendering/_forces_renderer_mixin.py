@@ -1,226 +1,211 @@
-import logging
-import math
+import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from kivy.graphics import Color, InstructionGroup, Line, Rectangle, Triangle
+from kivy.graphics import Color, InstructionGroup, Rectangle
+from kivy.graphics.texture import Texture
+from kivy.graphics.vertex_instructions import RoundedRectangle
 
-from physics_sim.ui.utils import color_to_rgba, format_numbers_in_text
+from physics_sim.ui.utils import color_to_rgba, format_number, format_numbers_in_text
 
-logger = logging.getLogger(__name__)
+from ._force_arrows import ArrowsView
+from ._force_field import FieldSampler, ForceField, lattice
+from ._force_flow import FlowView
+from ._force_heat import HeatView
+from ._grid_renderer_mixin import LABEL_COLOR
+from ._quad_mesh import CORNERS, QuadMesh
+
+_VIEWS = {"flow": FlowView, "arrows": ArrowsView, "heat": HeatView}
+
+_RING_FIELDS = [
+    ("position", 2),
+    ("local", 2),  # pixels from the center
+    ("ring", 2),  # radius in pixels, number of dashes or 0
+    ("tint", 4),
+]
+_RING_VERTEX_SHADER = """
+$HEADER$
+attribute vec2 vLocal;
+attribute vec2 vRing;
+attribute vec4 vTint;
+varying vec2 local;
+varying vec2 ring;
+varying vec4 tint;
+
+void main() {
+    local = vLocal;
+    ring = vRing;
+    tint = vTint;
+    gl_Position = projection_mat * modelview_mat * vec4(vPosition.xy, 0.0, 1.0);
+}
+"""
+_RING_FRAGMENT_SHADER = """
+$HEADER$
+varying vec2 local;
+varying vec2 ring;
+varying vec4 tint;
+
+void main() {
+    float from_ring = abs(length(local) - ring.x);
+    if (ring.y > 0.5) {
+        float turn = atan(local.y, local.x) / 6.2831853;
+        float dash_length = 6.2831853 * ring.x / ring.y;
+        float past_dash = (abs(fract(turn * ring.y) - 0.5) - 0.28) * dash_length;
+        from_ring = length(vec2(from_ring, max(past_dash, 0.0)));
+    }
+    float inner = clamp(1.3 - from_ring + 0.5, 0.0, 1.0);
+    float edge = clamp(2.8 - from_ring + 0.5, 0.0, 1.0);
+    gl_FragColor = vec4(mix(vec3(1.0), tint.rgb, inner), max(inner, 0.7 * edge) * tint.a);
+}
+"""
 
 
 class ForcesRendererMixin:
-    """Mixin for rendering force vector fields and overlays in 2D and 3D."""
+    """Mixin for rendering the force field, force markers and the strength legend."""
 
+    _REFERENCE_SPACING = {2: 62.0, 3: 100.0}  # pixels
+    _LEGEND_SIZE = (150, 8)
+
+    below_grid_group: InstructionGroup
     forces_group: InstructionGroup
+    legend_group: InstructionGroup
 
-    def _init_forces_renderer(self) -> None:
-        self._force_field_include_minor: bool = True
-        self._force_field_spacing_override: float | None = None
-        self._forces_cache_key: tuple | None = None
-
-    def set_force_field_sampling(
-        self, include_minor: bool = True, custom_spacing: float | None = None
-    ) -> None:
-        self._force_field_include_minor = include_minor
-        self._force_field_spacing_override = custom_spacing
-        self._grid_sample_points = None
-        self.invalidate_forces()
-
-    def invalidate_forces(self) -> None:
-        self._forces_cache_key = None
+    def _init_forces_renderer(self, style: str) -> None:
+        self.force_view = _VIEWS[style]()
+        self.force_clock: Callable[[], float] = time.perf_counter
+        self._rings = QuadMesh(_RING_FIELDS, _RING_VERTEX_SHADER, _RING_FRAGMENT_SHADER)
+        self._marker_texts = InstructionGroup()
+        self.below_grid_group.add(self.force_view.below_grid)
+        for group in (self.force_view.above_grid, self._rings.instructions, self._marker_texts):
+            self.forces_group.add(group)
+        self._legend_texture = self._create_legend_texture()
+        self._legend_key: tuple | None = None
 
     def clear_forces(self) -> None:
-        self.forces_group.clear()
-        self._forces_cache_key = None
+        self.force_view.clear()
+        self._rings.clear()
+        self._marker_texts.clear()
+        self._clear_legend()
 
-    def _draw_vector_field(
-        self, sample_points: np.ndarray, vectors: np.ndarray, spacing: float
-    ) -> None:
-        if sample_points.size == 0 or vectors.size == 0:
-            return
-        mags = np.linalg.norm(vectors, axis=1)
-        nz = mags > 1e-9
-        if not np.any(nz):
-            return
-
-        p95 = float(np.percentile(mags[nz], 95))
-        scale_ref = p95 if p95 > 1e-9 else float(np.max(mags[nz]))
-        if scale_ref <= 1e-9:
-            return
-
-        max_len_phys = 0.7 * spacing
-        group = self.forces_group
-        is_3d = sample_points.shape[1] == 3 and getattr(self, "dimensions", 2) == 3
-
-        group.add(Color(60 / 255, 130 / 255, 200 / 255, 0.85))
-        for pt, vec, mag in zip(sample_points, vectors, mags):
-            if mag <= 1e-9:
-                continue
-            length_phys = min(max_len_phys, (mag / scale_ref) * max_len_phys)
-            if length_phys <= 1e-6:
-                continue
-
-            unit = vec / mag
-            end_pt = pt + unit * length_phys
-
-            if is_3d:
-                sx, sy, _, _ = self.project_3d(
-                    float(pt[0]), float(pt[1]), float(pt[2])
-                )
-                ex, ey, _, _ = self.project_3d(
-                    float(end_pt[0]), float(end_pt[1]), float(end_pt[2])
-                )
-            else:
-                sx = self.physics_to_screen_x(float(pt[0]))
-                sy = self.physics_to_screen_y(float(pt[1]))
-                ex = self.physics_to_screen_x(float(end_pt[0]))
-                ey = self.physics_to_screen_y(float(end_pt[1]))
-
-            dx_px = ex - sx
-            dy_px = ey - sy
-            length_px = math.hypot(dx_px, dy_px)
-            if length_px <= 1.0:
-                continue
-
-            ux_px = dx_px / length_px
-            uy_px = dy_px / length_px
-            group.add(Line(points=[sx, sy, ex, ey], width=1.2))
-            head_len = min(8.0, max(4.0, 0.25 * length_px))
-            head_w = min(6.0, max(3.0, 0.18 * length_px))
-            bx, by = ex - ux_px * head_len, ey - uy_px * head_len
-            ox, oy = -uy_px * (head_w * 0.5), ux_px * (head_w * 0.5)
-            group.add(
-                Triangle(points=[ex, ey, bx + ox, by + oy, bx - ox, by - oy])
-            )
-
-    def _draw_overlays(self, overlays: list[dict[str, Any]]) -> None:
-        group = self.forces_group
-        is_3d_mode = getattr(self, "dimensions", 2) == 3
-
-        for item in overlays:
-            kind = item.get("kind")
-            pos = item.get("position")
-            if not isinstance(pos, (list, tuple, np.ndarray)) or len(pos) < 2:
-                continue
-
-            if is_3d_mode and len(pos) >= 3:
-                sx, sy, _, fp = self.project_3d(
-                    float(pos[0]), float(pos[1]), float(pos[2])
-                )
-                px_scale = self._scale_3d * fp
-            else:
-                sx = self.physics_to_screen_x(float(pos[0]))
-                sy = self.physics_to_screen_y(float(pos[1]))
-                px_scale = self.scale
-
-            if kind == "circle":
-                r = float(item["radius"]) * px_scale
-                group.add(Color(*color_to_rgba(item.get("color", (80, 80, 80)))))
-                group.add(Line(circle=(sx, sy, max(r, 1.0)), width=1.5))
-            elif kind == "text":
-                text = format_numbers_in_text(str(item.get("text", "")))
-                color = color_to_rgba(item.get("color", (30, 30, 30)))
-                size = float(item.get("size", 10)) + 2
-                texture = self._text_cache.get(text, size, color, True)
-                group.add(Color(1, 1, 1, 1))
-                group.add(
-                    Rectangle(texture=texture, size=texture.size, pos=(sx, sy))
-                )
-            elif kind == "dashed_circle":
-                radius_px = float(item["radius"]) * px_scale
-                group.add(Color(*color_to_rgba(item.get("color", (80, 80, 80)))))
-                segments = 64
-                for i in range(0, segments, 2):
-                    a0 = (2 * math.pi * i) / segments
-                    a1 = (2 * math.pi * (i + 1)) / segments
-                    group.add(
-                        Line(
-                            points=[
-                                sx + radius_px * math.cos(a0),
-                                sy + radius_px * math.sin(a0),
-                                sx + radius_px * math.cos(a1),
-                                sy + radius_px * math.sin(a1),
-                            ],
-                            width=1.5,
-                        )
-                    )
-
-    def _field_spacing(self) -> float:
-        spacing = self._force_field_spacing_override
-        if spacing is None:
-            if getattr(self, "dimensions", 2) == 3:
-                spacing = self._calculate_grid_spacing_3d(1)
-            else:
-                spacing = self._calculate_grid_spacing(1)
-        return spacing
-
-    def render_forces(self, forces: list) -> None:
-        """Render forces by querying them directly (no engine involved)."""
-        if not getattr(self, "show_forces", False):
+    def render_force_field(self, sample: FieldSampler | None) -> None:
+        """Show the field that ``sample`` returns right now, if forces are switched on."""
+        if not self.show_forces or sample is None or min(self.region.width, self.region.height) <= 0:
             self.clear_forces()
             return
-        points_list = self.get_grid_sample_points(
-            include_minor=self._force_field_include_minor,
-            custom_spacing=self._force_field_spacing_override,
+        spacing = self._REFERENCE_SPACING[self.dimensions] / self.pixels_per_unit
+        field = ForceField(sample, lattice(self.sim_bounds, spacing))
+        if field.strong > 0.0:
+            self.force_view.update(self, field, self.force_clock())
+            self._draw_legend(field.strong)
+        else:
+            self.force_view.clear()
+            self._clear_legend()
+        self._draw_markers(field.overlays)
+
+    # ------------------------------------------------------------------ markers
+    def _draw_markers(self, markers: list[dict[str, Any]]) -> None:
+        circles = [m for m in markers if m.get("kind") in ("circle", "dashed_circle")]
+        texts = [m for m in markers if m.get("kind") == "text"]
+        centers, scales = self._place_markers(circles)
+        radii = np.array([float(m["radius"]) for m in circles]) * scales
+        radii = np.maximum(radii, 2.0)
+
+        quads = self._rings.new_quads(len(circles))
+        if circles:
+            quads["local"] = CORNERS * (radii + 4.0)[:, None, None]
+            quads["position"] = centers[:, None] + quads["local"]
+            dashes = np.where([m["kind"] == "dashed_circle" for m in circles], 32.0, 0.0)
+            quads["ring"] = np.column_stack([radii, dashes])[:, None]
+            tints = [color_to_rgba(m.get("color", (80, 80, 80))) for m in circles]
+            quads["tint"] = np.array(tints)[:, None]
+        self._rings.draw(quads)
+
+        self._marker_texts.clear()
+        for text, (x, y) in zip(texts, self._place_markers(texts)[0]):
+            # A text belongs to the circle at the same place, so put it beside that
+            same_place = [
+                radius
+                for circle, radius in zip(circles, radii)
+                if np.array_equal(circle["position"], text["position"])
+            ]
+            texture = self._text_cache.get(
+                format_numbers_in_text(str(text.get("text", ""))),
+                float(text.get("size", 10)) + 3,
+                color_to_rgba(text.get("color", (30, 30, 30))),
+                True,
+            )
+            left = round(x + max(same_place, default=0.0) + 8)
+            bottom = round(y - texture.height / 2)
+            self._marker_texts.add(Color(1, 1, 1, 0.82))
+            self._marker_texts.add(
+                RoundedRectangle(
+                    pos=(left - 3, bottom), size=(texture.width + 6, texture.height), radius=[4]
+                )
+            )
+            self._marker_texts.add(Color(1, 1, 1, 1))
+            self._marker_texts.add(
+                Rectangle(texture=texture, size=texture.size, pos=(left, bottom))
+            )
+
+    def _place_markers(self, markers: list[dict[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
+        """Screen centers and pixels per unit of length at each marker."""
+        if not markers:
+            return np.zeros((0, 2)), np.zeros(0)
+        positions = np.array([m["position"] for m in markers], dtype=np.float64)
+        if self.dimensions == 2:
+            return self.to_screen(positions[:, :2]), np.full(len(markers), self.scale)
+        projected = self.project_points_3d(positions)
+        return projected[:, :2], projected[:, 3] * self._scale_3d
+
+    # ------------------------------------------------------------------ legend
+    def _create_legend_texture(self) -> Texture:
+        colors = self.force_view.legend_colors(np.linspace(0.0, 1.0, 64))
+        texture = Texture.create(size=(64, 1), colorfmt="rgb")
+        texture.blit_buffer(
+            np.round(colors * 255.0).astype(np.uint8).tobytes(), colorfmt="rgb", bufferfmt="ubyte"
         )
-        if not points_list:
-            return
-        sample_points = np.asarray(points_list, dtype=np.float64)
-        accumulated = np.zeros_like(sample_points)
-        overlays: list[dict[str, Any]] = []
-        for f in forces:
-            try:
-                rd = f.get_render_data(sample_points)
-            except Exception as e:
-                logger.warning("Force %s get_render_data failed: %s", f.name, e)
-                rd = {}
-            if not isinstance(rd, dict):
-                continue
-            vf = rd.get("vector_field")
-            if isinstance(vf, np.ndarray) and vf.shape == accumulated.shape:
-                accumulated += vf
-            ov = rd.get("overlays")
-            if isinstance(ov, list):
-                overlays.extend(ov)
-        self.forces_group.clear()
-        self._forces_cache_key = None
-        self._draw_vector_field(sample_points, accumulated, self._field_spacing())
-        if overlays:
-            self._draw_overlays(overlays)
+        return texture
 
-    def render_forces_data(self, data: dict | None) -> None:
-        """Render precomputed engine force data (vector field + overlays)."""
-        if not self.show_forces or not data:
-            if self._forces_cache_key is not None or len(self.forces_group.children):
-                self.clear_forces()
-            return
+    def _clear_legend(self) -> None:
+        if self._legend_key is not None:
+            self.legend_group.clear()
+            self._legend_key = None
 
-        dims = getattr(self, "dimensions", 2)
-        key = (
-            id(data),
-            dims,
-            float(self.scale),
-            float(getattr(self, "_scale_3d", 1.0)),
-            float(getattr(self, "camera_azimuth", 0.0)),
-            float(getattr(self, "camera_elevation", 0.0)),
-            float(self.region.left),
-            float(self.region.bottom),
-            float(self.region.width),
-            float(self.region.height),
+    def _draw_legend(self, strong: float) -> None:
+        """A color bar from no force to ``strong``, in the upper right corner."""
+        key = (format_number(strong), self.region.right, self.region.top)
+        if key == self._legend_key:
+            return
+        self._legend_key = key
+        title = self._text_cache.get("Force on 1 kg", 13, LABEL_COLOR)
+        value = self._text_cache.get(f"{format_number(strong)} N", 13, LABEL_COLOR)
+        width, height = self._LEGEND_SIZE
+        left = self.region.right - 24 - value.width - 8 - width
+        middle = self.region.top - 26
+
+        group = self.legend_group
+        group.clear()
+        group.add(Color(1, 1, 1, 0.88))
+        panel_left = left - title.width - 22
+        group.add(
+            RoundedRectangle(
+                pos=(panel_left, middle - 16),
+                size=(self.region.right - 12 - panel_left, 32),
+                radius=[7],
+            )
         )
-        if key == self._forces_cache_key:
-            return
-        self._forces_cache_key = key
-        self.forces_group.clear()
-
-        vectors = data.get("vector_field")
-        overlays = data.get("overlays", [])
-        points_list = self.get_grid_sample_points()
-        if points_list:
-            sample_points = np.asarray(points_list, dtype=np.float64)
-            if isinstance(vectors, np.ndarray) and vectors.shape == sample_points.shape:
-                self._draw_vector_field(sample_points, vectors, self._field_spacing())
-        if isinstance(overlays, list) and overlays:
-            self._draw_overlays(overlays)
+        group.add(Color(0.72, 0.76, 0.82, 1))
+        group.add(Rectangle(pos=(left - 1, middle - height / 2 - 1), size=(width + 2, height + 2)))
+        group.add(Color(1, 1, 1, 1))
+        group.add(
+            Rectangle(
+                texture=self._legend_texture, pos=(left, middle - height / 2), size=(width, height)
+            )
+        )
+        for texture, x in ((title, left - 10 - title.width), (value, left + width + 8)):
+            group.add(
+                Rectangle(
+                    texture=texture, size=texture.size, pos=(x, round(middle - texture.height / 2))
+                )
+            )

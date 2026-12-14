@@ -9,7 +9,6 @@ from physics_sim.ui.utils import color_to_rgba
 from ._entity_batch import (
     BALL_CELL,
     CIRCLE_CELL,
-    CORNERS,
     DISC,
     ROTATING_BALL_CELL,
     SHADOW,
@@ -19,6 +18,7 @@ from ._entity_batch import (
     EntityBatch,
     new_quads,
 )
+from ._quad_mesh import CORNERS
 
 _DISC_TYPES = {"circle", "circle_static", "sphere", "sphere_static"}
 _TILE_TYPES = {"rectangle", "box"}
@@ -189,10 +189,7 @@ class ShapeRendererMixin:
 
     def _screen_centers_2d(self, entities: list[dict]) -> np.ndarray:
         positions = np.array([data["position"][:2] for data in entities], dtype=np.float64)
-        return np.column_stack([
-            self.physics_to_screen_x(positions[:, 0]),
-            self.physics_to_screen_y(positions[:, 1]),
-        ])
+        return self.to_screen(positions)
 
     @staticmethod
     def _tile_quads(
@@ -229,12 +226,15 @@ class ShapeRendererMixin:
             radii_px = np.maximum(1.5, radii * self._scale_3d * projected[:, 3])
             view = np.column_stack([self._cam_u, self._cam_v, self._cam_dir])
             layers = self._shadow_quads(centers, radii, projected[:, :2])
-            bodies.append(self._disc_quads(discs, projected[:, :2], radii_px, view))
+            balls = self._disc_quads(discs, projected[:, :2], radii_px, view)
+            self._put_behind_glass(balls, centers)
+            bodies.append(balls)
             rows.append(np.array(disc_rows))
         if tiles:
             centers = np.array([_position_3d(data["position"]) for data in tiles])
             depths[tile_rows] = self.project_points_3d(centers)[:, 2]
             faces, face_count = self._box_quads(tiles, centers)
+            self._put_behind_glass(faces, np.repeat(centers, face_count, axis=0))
             bodies.append(faces)
             rows.append(np.repeat(tile_rows, face_count))
 
@@ -244,6 +244,12 @@ class ShapeRendererMixin:
         order = np.argsort(rank[np.concatenate(rows)], kind="stable")
         # Shadows come first so they always lie on the z=0 floor
         return np.concatenate([*layers, np.concatenate(bodies)[order]])
+
+    def _put_behind_glass(self, quads: np.ndarray, centers: np.ndarray) -> None:
+        """Tint shapes by the part of the force field that is in front of them."""
+        glass = self.force_view.glass_over(centers)
+        if glass is not None:
+            quads["glass"] = glass[:, None]
 
     def _shadow_quads(
         self, centers: np.ndarray, radii: np.ndarray, on_screen: np.ndarray

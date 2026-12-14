@@ -85,6 +85,26 @@ panel shows Entities while you select a partial scene.
 `env.example` lists every environment variable the app reads, with its default. Copy it
 to `.env`, edit it, and start the app with `uv run --env-file .env main.py`.
 
+# Grid and forces
+Both have a style, set with an environment variable or with
+`SimulationConfig(view=ViewStyles(grid="dots", forces="heat"))`.
+
+| `MLINPHYSICS_GRID_STYLE` | |
+|--------|---|
+| `ruled` (default) | Fine, medium and strong lines, like engineering paper |
+| `dots` | Dots where lines would cross |
+| `minimal` | A few thin lines |
+
+| `MLINPHYSICS_FORCES_STYLE` | |
+|--------|---|
+| `flow` (default) | Streaks that move along the force, faster where it is stronger |
+| `arrows` | Arrows, longer and darker where the force is stronger |
+| `heat` | Strength as color with contour lines in 2D, and as nested glass shells in 3D. Small arrows show the direction |
+
+Forces are drawn as they are in each frame, for a 1 kg ball at rest. That leaves out
+drag, which only acts on moving balls. The legend in the upper right corner shows the
+strength: the force at its dark end, or more.
+
 # Textures
 Each kind of entity has its own texture style, set with an environment variable:
 
@@ -113,6 +133,8 @@ The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
   engine and the panels.
 - `physics_sim/rendering/kivy_renderer.py` - `KivyRenderer` draws the grid,
   force field/overlays and entities with Kivy canvas instructions.
+- `physics_sim/rendering/_force_flow.py`, `_force_arrows.py` and `_force_heat.py` - one
+  force style each. `_force_glass.py` is the 3D part of `heat`.
 - `physics_sim/rendering/_entity_batch.py` - draws all entities together with one
   shader. The texture styles it uses are defined in `physics_sim/textures.py`.
 - `physics_sim/ui/sections/*` - one Kivy widget per panel. The viewport is a
@@ -132,7 +154,7 @@ All numeric values are displayed with two decimal places.
 | `A` | Toggle Add Mode |
 | `Tab` | Cycle entity type (Add Mode) |
 | `G` | Toggle grid |
-| `F` | Toggle force vectors |
+| `F` | Toggle the force field |
 | `Space` | Pause / resume |
 | Right drag (3D) | Orbit the camera |
 | `Esc` | Close a scene dialog, leave scene selection, or leave Add Mode; otherwise quit |

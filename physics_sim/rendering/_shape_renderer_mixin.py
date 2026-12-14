@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import numpy as np
 from kivy.graphics import InstructionGroup
 
@@ -42,6 +44,17 @@ _BOX_NORMALS = np.array(
     [(0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0)]
 )
 _BOX_SHADES = np.array([1.12, 0.65, 0.95, 0.78, 0.86, 0.92])
+
+
+@lru_cache(maxsize=4096)
+def _rgba(color: tuple | None) -> tuple[float, float, float, float]:
+    return color_to_rgba(color)
+
+
+def _tints(entities: list[dict]) -> np.ndarray:
+    colors = [data.get("color") for data in entities]
+    # Colors may be lists, which can't be cached and can change in place
+    return np.array([_rgba(c if c is None else tuple(c)) for c in colors])
 
 
 def _position_3d(position) -> tuple[float, float, float]:
@@ -132,7 +145,7 @@ class ShapeRendererMixin:
         quads["local"] = CORNERS * extent[:, None, None]
         quads["position"] = centers[:, None, :] + quads["local"] * radii[:, None, None]
         quads["size"] = radii[:, None, None]
-        quads["tint"] = np.array([color_to_rgba(d.get("color")) for d in discs])[:, None]
+        quads["tint"] = _tints(discs)[:, None]
         cells = np.where(rotating[:, None], ROTATING_BALL_CELL, BALL_CELL)
         quads["cell"] = np.where(static[:, None], CIRCLE_CELL, cells)[:, None]
         quads["selected"] = selected[:, None]
@@ -169,8 +182,7 @@ class ShapeRendererMixin:
             sizes = np.array([(float(d["width"]), float(d["height"])) for d in tiles])
             half = np.maximum(sizes * self.scale, 1.0) / 2.0
             corners = self._screen_centers_2d(tiles)[:, None] + CORNERS * half[:, None]
-            tints = np.array([color_to_rgba(data.get("color")) for data in tiles])
-            rects = self._tile_quads(corners, half, tints, self._selected(tiles))
+            rects = self._tile_quads(corners, half, _tints(tiles), self._selected(tiles))
             rects["corner"] = np.minimum(8.0, half.min(axis=1) / 3.0)[:, None]
             quads[tile_rows] = rects
         return quads
@@ -267,8 +279,7 @@ class ShapeRendererMixin:
         corners = self.project_points_3d(centers[:, None] + _BOX_CORNERS * half[:, None])
         faces = corners[:, _BOX_FACES[visible], :2].reshape(-1, 4, 2)
 
-        tints = np.array([color_to_rgba(data.get("color")) for data in boxes])
-        tints = np.repeat(tints[:, None], len(visible), axis=1)
+        tints = np.repeat(_tints(boxes)[:, None], len(visible), axis=1)
         tints[..., :3] = np.minimum(1.0, tints[..., :3] * _BOX_SHADES[visible][:, None])
         # Half the average length of the two opposite sides, so edges look even
         sides = np.linalg.norm(np.roll(faces, -1, axis=1) - faces, axis=2)

@@ -129,6 +129,22 @@ def check_color_change_is_drawn():
     _assert_same_as_fresh(renderer, recolored, "recolored")
 
 
+def check_color_list_changed_in_place_is_drawn():
+    color = [200, 40, 40]
+    balls = [dict(b, color=color) for b in BALLS]
+    renderer = _renderer()
+    renderer.render_entities(balls)
+    color[:] = [40, 40, 200]
+    renderer.render_entities(balls)
+    _assert_same_as_fresh(renderer, [dict(b, color=(40, 40, 200)) for b in BALLS], "in place")
+
+
+def check_missing_color_is_drawn_gray():
+    missing, _ = _draw([dict(BALLS[0], color=None)], 3)
+    gray, _ = _draw([dict(BALLS[0], color=(128, 128, 128))], 3)
+    assert np.abs(missing - gray).max() <= 1  # 128 is half a step off exact gray
+
+
 def check_switching_modes_clears_the_other_modes_shapes():
     flat = [{"id": "f", "render_type": "circle", "position": (4.0, 4.0), "radius": 1.0, "color": (9, 9, 200)}]
     renderer = _renderer()

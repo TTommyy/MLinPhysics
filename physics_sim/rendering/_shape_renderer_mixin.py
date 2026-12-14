@@ -1,13 +1,24 @@
 import math
 
 import numpy as np
-from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle, Triangle
+from kivy.graphics import Color, Ellipse, InstructionGroup, Line, Rectangle
 
 from physics_sim.ui.utils import color_to_rgba
+
+from ._shape_slots_3d import BoxSlot, SphereSlot
 
 OUTLINE_COLOR = (0.0, 0.0, 0.0, 1.0)
 SELECTION_COLOR = (1.0, 0.85, 0.0, 1.0)
 
+# Box faces: (corner indices, outward normal, shade factor)
+_BOX_FACES = (
+    ((4, 5, 6, 7), (0.0, 0.0, 1.0), 1.12),  # +Z top
+    ((0, 3, 2, 1), (0.0, 0.0, -1.0), 0.65),  # -Z bottom
+    ((1, 2, 6, 5), (1.0, 0.0, 0.0), 0.95),  # +X right
+    ((0, 4, 7, 3), (-1.0, 0.0, 0.0), 0.78),  # -X left
+    ((2, 3, 7, 6), (0.0, 1.0, 0.0), 0.86),  # +Y back
+    ((0, 1, 5, 4), (0.0, -1.0, 0.0), 0.92),  # -Y front
+)
 
 RING_SEGMENTS = 18
 _RING_ANGLES = np.linspace(0.0, 2.0 * math.pi, RING_SEGMENTS + 1)
@@ -15,6 +26,10 @@ _RING_ANGLES = np.linspace(0.0, 2.0 * math.pi, RING_SEGMENTS + 1)
 _RING_POINTS = np.column_stack(
     [np.cos(_RING_ANGLES), np.sin(_RING_ANGLES), np.zeros_like(_RING_ANGLES)]
 )
+
+
+def _position_3d(position) -> tuple[float, float, float]:
+    return (position[0], position[1], position[2] if len(position) >= 3 else 0.0)
 
 
 def _rotation_vector(orientation) -> tuple[float, float, float]:
@@ -48,9 +63,21 @@ class ShapeRendererMixin:
     entities_group: InstructionGroup
 
     def _init_shape_renderer(self) -> None:
+        self._shadows_3d = InstructionGroup()
+        self._bodies_3d = InstructionGroup()
+        self._reset_entity_pools()
+        self.selected_entity_ids: set[str] = set()
+
+    def _reset_entity_pools(self) -> None:
+        """Remove all entity shapes, 2D and 3D."""
+        self.entities_group.clear()
         self._entity_pool: list[dict] = []
         self._entity_pool_kinds: list[str] = []
-        self.selected_entity_ids: set[str] = set()
+        self._shadows_3d.clear()
+        self._bodies_3d.clear()
+        self._showing_3d = False
+        self._slots_3d: list[SphereSlot | BoxSlot] = []
+        self._slot_types_3d: list[type] = []
 
     @staticmethod
     def _shape_kind(render_data: dict) -> str | None:
@@ -66,8 +93,7 @@ class ShapeRendererMixin:
         return None
 
     def _rebuild_entity_pool(self, kinds: list[str]) -> None:
-        self.entities_group.clear()
-        self._entity_pool = []
+        self._reset_entity_pools()
         for kind in kinds:
             fill_color = Color(0.5, 0.5, 0.5, 1)
             outline_color = Color(*OUTLINE_COLOR)
@@ -112,7 +138,7 @@ class ShapeRendererMixin:
             return
 
         kinds = [k for _, k in items]
-        if kinds != self._entity_pool_kinds:
+        if self._showing_3d or kinds != self._entity_pool_kinds:
             self._rebuild_entity_pool(kinds)
         for slot, (data, _) in zip(self._entity_pool, items):
             self._update_entity_slot_2d(slot, data)
@@ -157,133 +183,117 @@ class ShapeRendererMixin:
 
     # ------------------------------------------------------------------ 3D rendering
     def _render_entities_3d(self, items: list[tuple[dict, str]]) -> None:
-        self._entity_pool = []
-        self._entity_pool_kinds = []
-        group = self.entities_group
-        group.clear()
+        if not self._showing_3d:
+            self._reset_entity_pools()
+            # All shadows are drawn first so they always lie on the z=0 floor
+            self.entities_group.add(self._shadows_3d)
+            self.entities_group.add(self._bodies_3d)
+            self._showing_3d = True
         if not items:
+            self._arrange_slots_3d([])
             return
 
-        # Sort back-to-front by camera depth (largest z_cam drawn first)
-        depth_tagged = []
-        for data, kind in items:
-            pos = data["position"]
-            px = float(pos[0])
-            py = float(pos[1])
-            pz = float(pos[2]) if len(pos) >= 3 else 0.0
-            sx, sy, z_cam, fp = self.project_3d(px, py, pz)
-            depth_tagged.append((z_cam, sx, sy, fp, px, py, pz, data, kind))
+        centers = np.array([_position_3d(data["position"]) for data, _ in items])
+        projected = self.project_points_3d(centers)
+        # Sort back-to-front by camera depth (largest drawn first)
+        order = np.argsort(-projected[:, 2], kind="stable")
+        centers = centers[order]
+        items = [items[i] for i in order.tolist()]
+        floor_points = centers * (1.0, 1.0, 0.0)
 
-        depth_tagged.sort(key=lambda entry: entry[0], reverse=True)
-
-        # Draw ground shadows first so they always lie on the z=0 floor
-        for _, sx, sy, _, px, py, pz, data, kind in depth_tagged:
-            if kind == "sphere":
-                r_phys = float(data["radius"])
-                if pz > r_phys * 0.2:
-                    sh_x, sh_y, _, sh_fp = self.project_3d(px, py, 0.0)
-                    sh_r = max(1.0, r_phys * self._scale_3d * sh_fp * 0.85)
-                    group.add(Color(0.15, 0.16, 0.20, 0.18))
-                    group.add(
-                        Ellipse(
-                            pos=(sh_x - sh_r, sh_y - sh_r * 0.55),
-                            size=(2 * sh_r, 1.1 * sh_r),
-                        )
-                    )
-                    group.add(Color(0.35, 0.37, 0.42, 0.28))
-                    group.add(Line(points=[sh_x, sh_y, sx, sy], width=1.0))
-
-        rings = self._orientation_rings(depth_tagged)
-
-        # Draw 3D bodies back-to-front
-        for i, (_, sx, sy, fp, px, py, pz, data, kind) in enumerate(depth_tagged):
+        self._arrange_slots_3d([BoxSlot if k == "box" else SphereSlot for _, k in items])
+        rings = self._orientation_rings(items, centers)
+        for i, (slot, (data, kind), center, on_screen, on_floor) in enumerate(
+            zip(
+                self._slots_3d,
+                items,
+                centers.tolist(),
+                projected[order].tolist(),
+                self.project_points_3d(floor_points).tolist(),
+            )
+        ):
             selected = data.get("id") in self.selected_entity_ids
-            if kind in ("sphere", "circle"):
-                self._draw_sphere_3d(group, sx, sy, fp, data, selected, rings.get(i))
+            if kind == "box":
+                self._update_box_3d(slot, center, data, selected)
+                continue
+            x, y, _, _ = on_screen
+            radius = float(data["radius"])
+            if kind == "sphere" and center[2] > radius * 0.2:
+                floor_x, floor_y, _, floor_fp = on_floor
+                shadow_r = max(1.0, radius * self._scale_3d * floor_fp * 0.85)
+                slot.show_shadow(floor_x, floor_y, shadow_r, x, y)
             else:
-                self._draw_box_3d(group, px, py, pz, data, selected)
+                slot.hide_shadow()
+            self._update_sphere_3d(slot, on_screen, data, selected, rings.get(i))
 
-    def _orientation_rings(self, depth_tagged: list[tuple]) -> dict[int, list[float]]:
-        """Screen points of each rotating ball's ring, by index in ``depth_tagged``."""
-        indices = []
-        centers = []
-        radii = []
-        rot_vecs = []
-        for i, (_, _, _, _, px, py, pz, data, kind) in enumerate(depth_tagged):
-            if kind in ("sphere", "circle") and data.get("enable_rotation"):
-                indices.append(i)
-                centers.append((px, py, pz))
-                radii.append(float(data["radius"]))
-                rot_vecs.append(_rotation_vector(data.get("orientation", 0.0)))
-        if not indices:
+    def _arrange_slots_3d(self, slot_types: list[type]) -> None:
+        """Make ``_slots_3d`` hold one slot of each given type, in drawing order."""
+        if slot_types == self._slot_types_3d:
+            return
+        spare: dict[type, list] = {SphereSlot: [], BoxSlot: []}
+        for slot in reversed(self._slots_3d):
+            spare[type(slot)].append(slot)
+        self._slots_3d = [
+            spare[slot_type].pop() if spare[slot_type] else slot_type()
+            for slot_type in slot_types
+        ]
+        self._slot_types_3d = slot_types
+
+        self._shadows_3d.clear()
+        self._bodies_3d.clear()
+        for slot in self._slots_3d:
+            self._bodies_3d.add(slot.group)
+            if isinstance(slot, SphereSlot):
+                self._shadows_3d.add(slot.shadow_group)
+
+    def _orientation_rings(
+        self, items: list[tuple[dict, str]], centers: np.ndarray
+    ) -> dict[int, list[float]]:
+        """Screen points of each rotating ball's ring, by index in ``items``."""
+        rotating = [
+            i
+            for i, (data, kind) in enumerate(items)
+            if kind != "box" and data.get("enable_rotation")
+        ]
+        if not rotating:
             return {}
-        offsets = _ring_offsets(np.array(radii), np.array(rot_vecs, dtype=np.float64))
-        screen = self.project_points_3d(np.array(centers)[:, None, :] + offsets)
-        return dict(zip(indices, screen.reshape(len(indices), -1).tolist()))
+        balls = [items[i][0] for i in rotating]
+        radii = np.array([float(ball["radius"]) for ball in balls])
+        rot_vecs = np.array(
+            [_rotation_vector(ball.get("orientation", 0.0)) for ball in balls],
+            dtype=np.float64,
+        )
+        points = centers[rotating][:, None, :] + _ring_offsets(radii, rot_vecs)
+        screen = self.project_points_3d(points)[..., :2]
+        return dict(zip(rotating, screen.reshape(len(rotating), -1).tolist()))
 
-    def _draw_sphere_3d(
+    def _update_sphere_3d(
         self,
-        group: InstructionGroup,
-        sx: float,
-        sy: float,
-        fp: float,
+        slot: SphereSlot,
+        on_screen: list[float],
         data: dict,
         selected: bool,
         ring_points: list[float] | None,
     ) -> None:
-        r_phys = float(data["radius"])
-        r_px = max(1.5, r_phys * self._scale_3d * fp)
-        base_rgba = color_to_rgba(data.get("color"))
-
-        # Main sphere disc
-        group.add(Color(*base_rgba))
-        group.add(Ellipse(pos=(sx - r_px, sy - r_px), size=(2 * r_px, 2 * r_px)))
-
-        # Specular highlight for 3D depth cue
-        hl_r = r_px * 0.36
-        hl_rgba = (
-            min(1.0, base_rgba[0] * 0.45 + 0.55),
-            min(1.0, base_rgba[1] * 0.45 + 0.55),
-            min(1.0, base_rgba[2] * 0.45 + 0.55),
-            0.55,
-        )
-        group.add(Color(*hl_rgba))
-        group.add(
-            Ellipse(
-                pos=(sx - r_px * 0.45 - hl_r * 0.5, sy + r_px * 0.25 - hl_r * 0.5),
-                size=(hl_r * 1.4, hl_r * 1.1),
-            )
+        x, y, _, fp = on_screen
+        is_static = data.get("render_type") in ("sphere_static", "circle_static")
+        slot.update(
+            x,
+            y,
+            max(1.5, float(data["radius"]) * self._scale_3d * fp),
+            color_to_rgba(data.get("color")),
+            ring_points,
+            SELECTION_COLOR if selected else OUTLINE_COLOR,
+            3.0 if selected else (2.0 if is_static else 1.4),
         )
 
-        # Orientation meridian ring when rotation is enabled
-        if ring_points is not None:
-            group.add(Color(0.1, 0.1, 0.1, 0.65))
-            group.add(Line(points=ring_points, width=1.1))
-
-        # Outline
-        render_type = data.get("render_type")
-        is_static = render_type in ("sphere_static", "circle_static")
-        group.add(Color(*(SELECTION_COLOR if selected else OUTLINE_COLOR)))
-        group.add(
-            Line(
-                circle=(sx, sy, r_px),
-                width=3.0 if selected else (2.0 if is_static else 1.4),
-            )
-        )
-
-    def _draw_box_3d(
-        self,
-        group: InstructionGroup,
-        px: float,
-        py: float,
-        pz: float,
-        data: dict,
-        selected: bool,
+    def _update_box_3d(
+        self, slot: BoxSlot, center: list[float], data: dict, selected: bool
     ) -> None:
+        px, py, pz = center
         hw = 0.5 * float(data["width"])
         hh = 0.5 * float(data["height"])
         hd = 0.5 * float(data.get("depth", data["height"]))
-
         verts = [
             (px - hw, py - hh, pz - hd),
             (px + hw, py - hh, pz - hd),
@@ -294,46 +304,18 @@ class ShapeRendererMixin:
             (px + hw, py + hh, pz + hd),
             (px - hw, py + hh, pz + hd),
         ]
-        proj = [self.project_3d(vx, vy, vz) for vx, vy, vz in verts]
-        base_r, base_g, base_b, base_a = color_to_rgba(data.get("color"))
+        corners = [self.project_3d(*vert)[:2] for vert in verts]
 
-        # 6 faces: (v0, v1, v2, v3, outward_normal, shade_factor)
+        r, g, b, a = color_to_rgba(data.get("color"))
+        cam_x, cam_y, cam_z = self._cam_dir
         faces = [
-            (4, 5, 6, 7, (0.0, 0.0, 1.0), 1.12),   # +Z top
-            (0, 3, 2, 1, (0.0, 0.0, -1.0), 0.65),  # -Z bottom
-            (1, 2, 6, 5, (1.0, 0.0, 0.0), 0.95),   # +X right
-            (0, 4, 7, 3, (-1.0, 0.0, 0.0), 0.78),  # -X left
-            (2, 3, 7, 6, (0.0, 1.0, 0.0), 0.86),   # +Y back
-            (0, 1, 5, 4, (0.0, -1.0, 0.0), 0.92),  # -Y front
+            ((min(1.0, r * shade), min(1.0, g * shade), min(1.0, b * shade), a), face)
+            for face, (nx, ny, nz), shade in _BOX_FACES
+            if nx * cam_x + ny * cam_y + nz * cam_z > 0.0
         ]
-        cam_dir = self._cam_dir
-        for i0, i1, i2, i3, nrm, shade in faces:
-            dot = (
-                nrm[0] * cam_dir[0]
-                + nrm[1] * cam_dir[1]
-                + nrm[2] * cam_dir[2]
-            )
-            if dot <= 0.0:
-                continue
-            fr = min(1.0, base_r * shade)
-            fg = min(1.0, base_g * shade)
-            fb = min(1.0, base_b * shade)
-            group.add(Color(fr, fg, fb, base_a))
-            p0, p1, p2, p3 = proj[i0], proj[i1], proj[i2], proj[i3]
-            group.add(Triangle(points=[p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]]))
-            group.add(Triangle(points=[p0[0], p0[1], p2[0], p2[1], p3[0], p3[1]]))
-
-        edges = [
-            (0, 1), (1, 2), (2, 3), (3, 0),
-            (4, 5), (5, 6), (6, 7), (7, 4),
-            (0, 4), (1, 5), (2, 6), (3, 7),
-        ]
-        group.add(Color(*(SELECTION_COLOR if selected else OUTLINE_COLOR)))
-        lw = 2.8 if selected else 1.3
-        for a, b in edges:
-            group.add(
-                Line(
-                    points=[proj[a][0], proj[a][1], proj[b][0], proj[b][1]],
-                    width=lw,
-                )
-            )
+        slot.update(
+            corners,
+            faces,
+            SELECTION_COLOR if selected else OUTLINE_COLOR,
+            2.8 if selected else 1.3,
+        )

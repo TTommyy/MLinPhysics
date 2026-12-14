@@ -218,14 +218,19 @@ class KivyRenderer(
         return sx, sy, zc, fp
 
     def project_points_3d(self, points: np.ndarray) -> np.ndarray:
-        """Screen positions, shape (..., 2), of many 3D points, shape (..., 3)."""
+        """``project_3d`` for many points at once: shape (..., 3) in, (..., 4) out."""
         rel = points - np.array(self._world_center())
-        depth = self._cam_dist + rel @ self._cam_w
-        scale = self._scale_3d * self._cam_dist / np.maximum(depth, 0.25 * self._cam_dist)
+        depth = rel @ self._cam_w
+        factor = self._cam_dist / np.maximum(
+            self._cam_dist + depth, 0.25 * self._cam_dist
+        )
+        scale = factor * self._scale_3d
         return np.stack(
             [
                 self.region.center_x + (rel @ self._cam_u) * scale,
                 self.region.center_y + (rel @ self._cam_v) * scale,
+                depth,
+                factor,
             ],
             axis=-1,
         )
@@ -425,9 +430,7 @@ class KivyRenderer(
         """Clear all dynamic drawing (grid, forces, entities)."""
         self.grid_group.clear()
         self.forces_group.clear()
-        self.entities_group.clear()
-        self._entity_pool = []
-        self._entity_pool_kinds = []
+        self._reset_entity_pools()
         self._grid_cache_key = None
         self._forces_cache_key = None
         self._grid_sample_points = None

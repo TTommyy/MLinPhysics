@@ -52,10 +52,10 @@ def check_selected_set_highlights_in_3d():
         {"id": "b", "render_type": "box", "position": (4.0, 4.0, 2.0), "width": 1.0, "height": 1.0, "depth": 1.0, "color": (1, 2, 3)},
     ]
     renderer.render_entities(data)
-    plain = [c.rgba[:] for c in renderer.entities_group.children if c.__class__.__name__ == "Color"]
+    plain = [c.rgba[:] for c in leaves(renderer.entities_group) if c.__class__.__name__ == "Color"]
     renderer.selected_entity_ids = {"a", "b"}
     renderer.render_entities(data)
-    picked = [c.rgba[:] for c in renderer.entities_group.children if c.__class__.__name__ == "Color"]
+    picked = [c.rgba[:] for c in leaves(renderer.entities_group) if c.__class__.__name__ == "Color"]
     assert list(SELECTION_COLOR) not in [list(c) for c in plain]
     assert [list(c) for c in picked].count(list(SELECTION_COLOR)) == 2
 

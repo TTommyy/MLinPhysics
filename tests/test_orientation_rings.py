@@ -67,7 +67,7 @@ def _expected_ring(renderer, data):
 
 
 def _drawn_rings(renderer):
-    lines = [i for i in renderer.entities_group.children if isinstance(i, Line)]
+    lines = [i for i in leaves(renderer.entities_group) if isinstance(i, Line)]
     return [line.points for line in lines if len(line.points) == 2 * 19]
 
 
@@ -106,8 +106,8 @@ def check_no_rings_without_rotation():
 def check_projecting_many_points_matches_one_by_one():
     renderer = _sim(lambda i: True).viewport_section.renderer
     points = np.random.default_rng(1).uniform(-60.0, 60.0, (40, 5, 3))
-    expected = [[renderer.project_3d(*p)[:2] for p in row] for row in points]
-    np.testing.assert_allclose(renderer.project_points_3d(points), expected, rtol=1e-12)
+    expected = [[renderer.project_3d(*p) for p in row] for row in points]
+    np.testing.assert_allclose(renderer.project_points_3d(points), expected, rtol=1e-12, atol=1e-12)
 """
 
 

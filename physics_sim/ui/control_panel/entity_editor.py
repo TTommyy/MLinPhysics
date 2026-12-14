@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 
 import numpy as np
 from kivy.metrics import dp
@@ -6,6 +7,7 @@ from kivy.uix.checkbox import CheckBox
 
 from physics_sim.core import Entity
 from physics_sim.core.color import sanitize_color
+from physics_sim.scene.trail_choice import TrailChoice
 from physics_sim.ui.utils import (
     format_number,
     format_vector_for_display,
@@ -18,6 +20,7 @@ from physics_sim.ui.widgets import (
     FlatButton,
     InputField,
     TextLabel,
+    TrailButton,
     hbox,
     vbox,
 )
@@ -67,6 +70,9 @@ class EntityEditorPanel:
         self.layout = vbox(spacing=5)
         self.on_save = None
         self.on_delete = None
+        self._trail_choice: TrailChoice | None = None
+        self._on_trail_toggle: Callable[[str], None] | None = None
+        self._trail_button: TrailButton | None = None
         self._build_idle()
 
     # ------------------------------------------------------------------ building
@@ -81,6 +87,7 @@ class EntityEditorPanel:
         self.editor_current_colors.clear()
         self.validation_errors = []
         self.error_label = None
+        self._trail_button = None
 
     def _build_idle(self):
         """Build idle state UI."""
@@ -153,6 +160,12 @@ class EntityEditorPanel:
             )
         )
         self.editor_parameters = self.entity_instance.get_settable_parameters()
+        if self._trail_choice is not None and "enable_rotation" in self.editor_parameters:
+            # Only balls have it
+            self._trail_button = TrailButton(
+                self._trail_choice, self.entity_instance.id, self._on_trail_toggle
+            )
+            self.layout.add_widget(self._trail_button)
         self._build_fields()
 
         button_row = hbox(spacing=6)
@@ -253,6 +266,15 @@ class EntityEditorPanel:
             self._build_add_mode()
         elif self.mode == "edit":
             self.clear()
+
+    def set_trail_choice(self, choice: TrailChoice, on_toggle: Callable[[str], None]) -> None:
+        """Offer a Trail button when editing a ball."""
+        self._trail_choice = choice
+        self._on_trail_toggle = on_toggle
+
+    def refresh_trail_button(self) -> None:
+        if self._trail_button is not None:
+            self._trail_button.refresh()
 
     def set_entity_type(self, entity_class: type):
         """Set entity type for adding."""

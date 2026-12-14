@@ -5,7 +5,7 @@ from kivy.metrics import dp
 from kivy.uix.label import Label
 from kivy.uix.stencilview import StencilView
 
-from physics_sim.core import ForceSampler, LayoutRegion, Viewport
+from physics_sim.core import ForceSampler, LayoutRegion, ShownTrails, Viewport
 from physics_sim.rendering import KivyRenderer
 from physics_sim.scene.geometry import is_click
 from physics_sim.textures import EntityTextures
@@ -220,10 +220,13 @@ class ViewportSection(StencilView):
         pass
 
     def render_with_data(
-        self, render_data: list[dict], sample_forces: ForceSampler
+        self,
+        render_data: list[dict],
+        sample_forces: ForceSampler,
+        trails: ShownTrails | None = None,
     ):
         """Draw the simulation as it is now."""
-        self.renderer.render_frame(render_data, sample_forces)
+        self.renderer.render_frame(render_data, sample_forces, trails)
 
     def on_update(self, delta_time: float):
         pass

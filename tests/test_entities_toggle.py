@@ -55,7 +55,7 @@ def check_button_sits_between_forces_and_pause():
     children = sim.control_section.display_controls.get_layout().children[::-1]
     display = sim.control_section.display_controls
     order = [children.index(b) for b in (display.forces_button, display.entities_button, display.pause_button)]
-    assert order == sorted(order) and order[1] == order[0] + 1 and order[2] == order[1] + 1
+    assert order == sorted(order) and order[1] == order[0] + 1
 
 
 def check_shown_while_adding_and_selecting():

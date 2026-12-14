@@ -1,5 +1,7 @@
 """Reusable Kivy widgets shared by all UI panels."""
 
+from collections.abc import Callable
+
 from kivy.graphics import Color, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -9,6 +11,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
+from physics_sim.scene.trail_choice import TrailChoice
 from physics_sim.ui.utils import color_to_rgba
 
 __all__: list[str] = [
@@ -16,6 +19,7 @@ __all__: list[str] = [
     "Panel",
     "TextLabel",
     "FlatButton",
+    "TrailButton",
     "InputField",
     "ColorSwatch",
     "VerticalScroll",
@@ -147,6 +151,26 @@ class FlatButton(Button):
             self.background_color = (r * 0.75, g * 0.75, b * 0.75, a)
         else:
             self.background_color = (r, g, b, a)
+
+
+class TrailButton(FlatButton):
+    """Shows or hides the trail of one ball."""
+
+    def __init__(
+        self, choice: TrailChoice, ball_id: str, on_toggle: Callable[[str], None], **kwargs
+    ):
+        # The usual white is hard to read on a pale button, and this one still says something
+        super().__init__(disabled_color=color_to_rgba(TEXT_COLOR), **kwargs)
+        self._choice = choice
+        self._ball_id = ball_id
+        self.bind(on_release=lambda *_: on_toggle(ball_id))
+        self.refresh()
+
+    def refresh(self) -> None:
+        is_on = self._choice.is_on(self._ball_id)
+        self.text = f"Trail: {'ON' if is_on else 'OFF'}"
+        self.set_color(BUTTON_ACTIVE_COLOR if is_on else BUTTON_COLOR)
+        self.disabled = not self._choice.can_choose
 
 
 class InputField(TextInput):

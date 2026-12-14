@@ -18,6 +18,12 @@ In 3D, with the `heat` force style:
 - Grid
 - Forces
 - Entities: hides balls, obstacles and shadows (`E`). They are drawn anyway in Add Mode and while selecting a scene, and a hidden ball can still be clicked while paused.
+- Trails: the paths of balls. `OFF`, `ALL`, or `CHOSEN` for the balls whose Trail button is on (`T`).
+  - Paths are always recorded, so a trail that is turned on late still shows the past.
+  - Balls have a `Trail: ON` / `Trail: OFF` button on their card in the Inventory, and in the Entity Editor when you edit them. Turning one on while Trails is `OFF` switches to `CHOSEN`.
+  - With `ALL` these buttons are disabled. Your choice comes back with `CHOSEN`.
+- Trail style: `LINE` is the whole path, `DOTS` one dot every few steps, and `FADE` the last seconds, fainter with age
+- Clear Trails: forgets the paths so far. Switching 2D/3D and loading a full scene do too.
 - Pause
 - Speed: a bar with nine stops from 1/16x to 16x. It works while paused, and pausing doesn't change it.
 
@@ -29,6 +35,7 @@ In 3D, with the `heat` force style:
 ## Entity Editor
 - Add Entity / Edit Parameters
 - Place them by click on ViewPort
+- `Trail` shows the path of the ball you edit
 
 # Force Manager (Top Center)
 
@@ -45,6 +52,7 @@ In 3D, with the `heat` force style:
 # Inventory Panel (Right)
 ![View](./image/inventory_panel.png)
 - Allows to see paramenters of all entities in simulation.
+- `Trail` on a ball's card shows its path. Cards don't have it while selecting a scene, because a click selects the card.
 
 # Scenes
 Scene files use the `.pscene` extension. The Scene group in the Control Panel has three
@@ -124,6 +132,8 @@ All numeric values are displayed with two decimal places.
 | `Tab` | Cycle entity type (Add Mode) |
 | `G` | Toggle grid |
 | `F` | Toggle the force field |
+| `E` | Toggle entities |
+| `T` | Trails: off, all, chosen |
 | `Space` | Pause / resume |
 | `-` | One speed stop slower |
 | `=` | One speed stop faster |

@@ -15,6 +15,7 @@ from physics_sim.simulation.blending import blend
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
 from physics_sim.simulation.sim_clock import SimClock
+from physics_sim.simulation.trail_controller import TrailController
 from physics_sim.speeds import SPEEDS
 from physics_sim.ui import EntitySelector
 from physics_sim.ui.sections import (
@@ -36,6 +37,7 @@ KEY_NAMES = {
     103: "g",
     102: "f",
     101: "e",
+    116: "t",
     97: "a",
     32: "space",
     45: "minus",
@@ -93,6 +95,7 @@ class Simulator(App):
         self.entity_selector = EntitySelector()
         self._setup_callbacks()
         self.scene = SceneController(self)
+        self.trails = TrailController(self)
 
         self.add_mode = False
 
@@ -107,6 +110,10 @@ class Simulator(App):
         self.clock = SimClock(config.timestep)
         self._before: BallStates | None = None
         self._after: BallStates | None = None
+
+    @property
+    def settings(self) -> SimulationConfig:
+        return self._config
 
     # ------------------------------------------------------------------ layout
     def _build_root(self) -> BoxLayout:
@@ -295,6 +302,7 @@ class Simulator(App):
         self.force_manager_section.set_dimensions(dims)
         self.force_manager_section.update_active_forces(self.engine.get_forces())
         self.energy_manager_section.clear_history()
+        self.trails.reset()
 
         self.simulation_time = 0.0
         self._energy_timer = 0.0
@@ -385,6 +393,7 @@ class Simulator(App):
                 self._before = self._after
             self.engine.step(self._config.timestep)
             self._after = self.engine.get_ball_states()
+            self.trails.recorder.record(self._before, self._after)
             self.simulation_time += self._config.timestep
 
         self.clock.run(delta_time, step)
@@ -422,14 +431,18 @@ class Simulator(App):
         renderer.entities_needed = self.add_mode or self.scene.is_editing
 
         render_data = self.engine.get_render_data()
+        shown_step: float = self.trails.recorder.step
         if (
             not self.engine.is_paused()
             and self._before is not None
             and self._after is not None
         ):
             blend(render_data, self._before, self._after, self.clock.part)
+            shown_step += self.clock.part - 1
         self.viewport_section.render_with_data(
-            render_data, self.engine.get_forces_render_data
+            render_data,
+            self.engine.get_forces_render_data,
+            self.trails.shown(render_data, shown_step),
         )
 
         self.control_section.status_display.update_debug_info(
@@ -487,7 +500,7 @@ class Simulator(App):
         elif key == "tab" and self.add_mode:
             self.control_section.placement_controls.cycle_type()
         else:
-            return False
+            return self.trails.handle_key(key)
         return True
 
     def _on_viewport_click(self, x: float, y: float, button: str):
@@ -599,6 +612,7 @@ class Simulator(App):
 
     def clear_entities(self):
         self.engine.clear()
+        self.trails.reset()
         self.entity_selector.clear_selection()
         self.control_section.entity_editor.clear()
         self.refresh_inventory()
@@ -693,6 +707,7 @@ class Simulator(App):
         except Exception as e:
             logger.error(f"Failed to remove entity: {e}")
             return
+        self.trails.forget(entity_id)
         if self.entity_selector.get_selected_entity() == entity_id:
             self.entity_selector.clear_selection()
         self.control_section.entity_editor.clear()

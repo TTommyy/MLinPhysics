@@ -32,7 +32,7 @@ def _key(sim, code):
 
 def _drawn_x(sim, ball_id="a"):
     seen = []
-    sim.viewport_section.render_with_data = lambda data, sampler: seen.append(data)
+    sim.viewport_section.render_with_data = lambda data, sampler, trails: seen.append(data)
     sim.on_draw()
     return next(d["position"][0] for d in seen[-1] if d["id"] == ball_id)
 

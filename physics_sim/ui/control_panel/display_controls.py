@@ -1,5 +1,6 @@
 from kivy.uix.slider import Slider
 
+from physics_sim.scene.trail_choice import TRAILS_OFF
 from physics_sim.speeds import DEFAULT_SPEED, SPEEDS, format_speed
 from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
@@ -8,6 +9,7 @@ from physics_sim.ui.widgets import (
     TextLabel,
     vbox,
 )
+from physics_sim.view_styles import TRAIL_STYLES
 
 
 def _state_color(enabled: bool):
@@ -26,6 +28,9 @@ class DisplayControls:
         self.on_pause_toggle = None
         self.on_forces_toggle = None
         self.on_entities_toggle = None
+        self.on_trails_toggle = None
+        self.on_trail_style_change = None
+        self.on_clear_trails = None
         self.on_dimension_toggle = None
         self.on_edit_entity = None
         self.on_speed_change = None
@@ -55,6 +60,20 @@ class DisplayControls:
         self.entities_button = FlatButton("Entities: ON", color=_state_color(True))
         self.entities_button.bind(on_release=self._toggle_entities)
         self.layout.add_widget(self.entities_button)
+
+        self.trails_button = FlatButton()
+        self.trails_button.bind(on_release=self._toggle_trails)
+        self.layout.add_widget(self.trails_button)
+        self.set_trail_mode(TRAILS_OFF)
+
+        self.trail_style_button = FlatButton()
+        self.trail_style_button.bind(on_release=self._change_trail_style)
+        self.layout.add_widget(self.trail_style_button)
+        self.set_trail_style(TRAIL_STYLES[0])
+
+        self.clear_trails_button = FlatButton("Clear Trails")
+        self.clear_trails_button.bind(on_release=self._clear_trails)
+        self.layout.add_widget(self.clear_trails_button)
 
         self.pause_button = FlatButton("Pause: OFF", color=_state_color(False))
         self.pause_button.bind(on_release=self._toggle_pause)
@@ -112,6 +131,21 @@ class DisplayControls:
         if self.on_entities_toggle:
             self.on_entities_toggle()
 
+    def _toggle_trails(self, *_):
+        """Go to the next trails mode."""
+        if self.on_trails_toggle:
+            self.on_trails_toggle()
+
+    def _change_trail_style(self, *_):
+        """Go to the next trail style."""
+        if self.on_trail_style_change:
+            self.on_trail_style_change()
+
+    def _clear_trails(self, *_):
+        """Forget the recorded trails."""
+        if self.on_clear_trails:
+            self.on_clear_trails()
+
     def set_dimensions(self, dimensions: int):
         """Set 2D/3D toggle button state programmatically."""
         if dimensions not in (2, 3):
@@ -141,6 +175,15 @@ class DisplayControls:
         """Set entities display state."""
         self.entities_button.text = f"Entities: {'ON' if enabled else 'OFF'}"
         self.entities_button.set_color(_state_color(enabled))
+
+    def set_trail_mode(self, mode: str):
+        """Show which trails are drawn, one of ``TRAIL_MODES``."""
+        self.trails_button.text = f"Trails: {mode.upper()}"
+        self.trails_button.set_color(_state_color(mode != TRAILS_OFF))
+
+    def set_trail_style(self, name: str):
+        """Show the style of trails."""
+        self.trail_style_button.text = f"Trail style: {name.upper()}"
 
     def set_speed(self, speed: float):
         """Show a speed, without calling ``on_speed_change``."""

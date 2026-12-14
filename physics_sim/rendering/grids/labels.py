@@ -40,13 +40,15 @@ class GridLabels:
     ) -> None:  # fmt: skip
         """A number with its left (0), center (0.5) or right (1) edge at ``x``.
 
-        With a viewport, it is moved inside that if it would be cut off at the side.
+        With a viewport, it is moved inside that if it would be cut off.
         """
         texture = self._text.get(format_number(value), _VALUE_SIZE, TEXT_COLOR)
         left = round(x - texture.width * anchor)
         if viewport is not None:
             region = viewport.region
             left = max(region.left + 3, min(left, region.right - texture.width - 3))
+            half = texture.height / 2
+            y = max(region.bottom + half, min(y, region.top - half))
         add_text(self._group, texture, left, y, backing)
 
     def _add_axis_name(self, name: str, x: float, y: float) -> None:

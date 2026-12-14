@@ -4,13 +4,16 @@ __all__: list[str] = [
     "EntityRenderer",
     "Force",
     "ForceField",
+    "ForceRecord",
     "ForceRenderer",
     "ForceSampler",
     "GridRenderer",
+    "ImportReport",
     "LayoutRegion",
     "PhysicalEntity",
     "PhysicsEngine",
     "Renderer",
+    "SceneData",
     "TintAt",
     "Viewport",
     "lattice",
@@ -25,4 +28,5 @@ from .force_renderer import ForceRenderer
 from .grid_renderer import GridRenderer
 from .layout_region import LayoutRegion
 from .renderer import Renderer
+from .scene_data import ForceRecord, ImportReport, SceneData
 from .viewport import Camera, Viewport

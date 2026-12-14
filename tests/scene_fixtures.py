@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from physics_sim.scene.model import ForceRecord, SceneData
+from physics_sim.core import ForceRecord, SceneData
 
 
 def make_scene(dims: int, kind: str = "full") -> SceneData:

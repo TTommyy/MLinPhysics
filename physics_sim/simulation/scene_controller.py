@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 
+from physics_sim.core import ImportReport, SceneData
 from physics_sim.paths import default_author, ensure_scenes_dir, scenes_dir
 from physics_sim.scene.codec import read_scene, write_scene
 from physics_sim.scene.geometry import (
@@ -16,8 +17,6 @@ from physics_sim.scene.geometry import (
 from physics_sim.scene.model import (
     KIND_FULL,
     KIND_PARTIAL,
-    ImportReport,
-    SceneData,
     SceneFileError,
     format_counts,
 )

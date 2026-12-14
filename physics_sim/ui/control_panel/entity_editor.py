@@ -5,11 +5,11 @@ from kivy.metrics import dp
 from kivy.uix.checkbox import CheckBox
 
 from physics_sim.core import Entity
+from physics_sim.core.color import sanitize_color
 from physics_sim.ui.utils import (
     format_number,
     format_vector_for_display,
     parse_vector_from_text,
-    sanitize_color,
 )
 from physics_sim.ui.widgets import (
     BUTTON_DANGER_COLOR,

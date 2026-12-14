@@ -12,7 +12,8 @@ from physics_sim import (
     NumpyPhysicsEngine,
     VortexForce,
 )
-from physics_sim.scene.model import ImportReport, SceneFileError
+from physics_sim.core import ImportReport
+from physics_sim.scene.model import SceneFileError
 
 DIMS = (2, 3)
 BOUNDS = (20.0, 10.0, 10.0)

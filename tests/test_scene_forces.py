@@ -18,8 +18,9 @@ from physics_sim import (
     VortexForce,
     WireConstraintPBDForce,
 )
+from physics_sim.core import ForceRecord
 from physics_sim.scene.forces import force_from_record, force_to_record
-from physics_sim.scene.model import ForceRecord, SceneFileError
+from physics_sim.scene.model import SceneFileError
 
 DIMS = (2, 3)
 

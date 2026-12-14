@@ -188,20 +188,16 @@ def _inherited_private_names(tree: ast.AST) -> list[tuple[int, str]]:
     return found
 
 
-# The physics engine is built from mixins that share private state, and looks into
-# forces. Its interface is a separate piece of work.
-ENGINE = PACKAGE / "engines"
-
-
 @pytest.mark.parametrize(
     "path",
-    [p for p in sorted(PACKAGE.rglob("*.py")) if ENGINE not in p.parents],
+    sorted(PACKAGE.rglob("*.py")),
     ids=lambda p: str(p.relative_to(PACKAGE)),
 )
 def test_no_private_attributes_of_other_objects(path):
     assert _foreign_private_names(ast.parse(path.read_text())) == []
 
 
+# Not for the physics engine yet: it is built from mixins that share private state
 @pytest.mark.parametrize(
     "path",
     sorted([*(PACKAGE / "core").rglob("*.py"), *(PACKAGE / "rendering").rglob("*.py")]),

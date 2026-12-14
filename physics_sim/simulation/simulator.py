@@ -9,10 +9,8 @@ from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.textinput import TextInput
 
-from physics_sim.core import PhysicsEngine
-from physics_sim.engines import NumpyPhysicsEngine
+from physics_sim.core import PhysicsEngine, SceneData
 from physics_sim.forces import get_supported_forces
-from physics_sim.scene.model import SceneData
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
 from physics_sim.ui import EntitySelector
@@ -65,7 +63,7 @@ class Simulator(App):
 
         self.layout = config.create_layout_manager()
 
-        init_dim = int(getattr(engine, "dimensions", len(engine.bounds)))
+        init_dim = engine.dimensions
 
         self.control_section = ControlPanelSection(self.layout.control_panel)
         self.viewport_section = ViewportSection(
@@ -157,7 +155,7 @@ class Simulator(App):
             return
         logger.info("Setting up simulator")
 
-        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        dims = self.engine.dimensions
         self.control_section.display_controls.set_dimensions(dims)
         self.control_section.entity_editor.set_dimensions(dims)
         self.force_manager_section.set_dimensions(dims)
@@ -232,7 +230,7 @@ class Simulator(App):
         logger.info(f"Switching simulation dimensions to {dims}D")
 
         was_paused = self.engine.is_paused()
-        friction_enabled = getattr(self.engine, "friction_enabled", True)
+        friction_enabled = self.engine.friction_enabled
 
         # Clear existing engine state so any held references are emptied as well
         self.engine.clear()
@@ -247,7 +245,7 @@ class Simulator(App):
         else:
             bounds = (self._config.sim_width, self._config.sim_height)
 
-        new_engine = NumpyPhysicsEngine(
+        new_engine = self.engine.create_empty(
             bounds=bounds,
             friction_enabled=friction_enabled,
         )
@@ -255,7 +253,7 @@ class Simulator(App):
             new_engine.pause()
         self._install_engine(new_engine)
 
-    def _install_engine(self, new_engine: NumpyPhysicsEngine) -> None:
+    def _install_engine(self, new_engine: PhysicsEngine) -> None:
         """Switch the app to ``new_engine``, whose bounds are already in the config."""
         dims = new_engine.dimensions
         self.engine = new_engine
@@ -279,7 +277,7 @@ class Simulator(App):
 
     def apply_scene_replace(self, scene: SceneData) -> None:
         """Replace the whole simulation. Raises before changing anything if invalid."""
-        new_engine = NumpyPhysicsEngine(
+        new_engine = self.engine.create_empty(
             bounds=scene.bounds,
             friction_enabled=scene.friction_enabled,
         )
@@ -305,7 +303,7 @@ class Simulator(App):
 
     def toggle_dimensions(self) -> int:
         """Toggle between 2D and 3D modes and return the new dimension count."""
-        current = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        current = self.engine.dimensions
         target = 3 if current == 2 else 2
         self.set_dimensions(target)
         return target
@@ -440,7 +438,7 @@ class Simulator(App):
             return
 
         viewport = self.viewport_section.renderer.viewport
-        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        dims = self.engine.dimensions
 
         if dims == 3:
             if self.add_mode:
@@ -630,7 +628,7 @@ class Simulator(App):
         self.refresh_inventory()
 
     def _create_default_force_for_engine(self, force_class: type):
-        dims = int(getattr(self.engine, "dimensions", len(self.engine.bounds)))
+        dims = self.engine.dimensions
         try:
             defaults = force_class.get_default_parameters(dimensions=dims)
         except TypeError:

@@ -6,11 +6,10 @@ from datetime import datetime
 
 import numpy as np
 
-from physics_sim.core import Entity, Force
+from physics_sim.core import Entity, Force, ImportReport, SceneData
+from physics_sim.core.color import sanitize_color
 from physics_sim.entities import Ball, CircleObstacle, RectangleObstacle
 from physics_sim.scene.forces import force_from_record, force_to_record
-from physics_sim.scene.model import ImportReport, SceneData
-from physics_sim.ui.utils import sanitize_color
 
 from .data_export_mixin import TYPE_NAMES, to_python
 from .types import EntityType
@@ -194,16 +193,9 @@ class SceneIOMixin:
 
         for force in forces:
             name = type(force).get_name()
-            slot = next(
-                (
-                    i
-                    for i, active in enumerate(self.forces)
-                    if type(active) is type(force)
-                ),
-                None,
-            )
-            if force.is_unique() and slot is not None:
-                self.forces[slot] = force
+            active = next((f for f in self.forces if type(f) is type(force)), None)
+            if force.is_unique() and active is not None:
+                self.replace_force(active, force)
                 report.forces_replaced.append(name)
             else:
                 self.add_force(force)

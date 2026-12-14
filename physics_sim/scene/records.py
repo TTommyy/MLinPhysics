@@ -5,7 +5,9 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
-from .model import KIND_FULL, SCENE_EXTENSION, SceneData, format_counts
+from physics_sim.core import SceneData
+
+from .model import KIND_FULL, SCENE_EXTENSION, format_counts
 
 ACTION_SAVED = "saved"
 ACTION_LOADED = "loaded"

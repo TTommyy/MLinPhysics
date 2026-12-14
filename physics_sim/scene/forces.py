@@ -2,10 +2,10 @@
 
 import numpy as np
 
-from physics_sim.core import Force
+from physics_sim.core import Force, ForceRecord
 from physics_sim.forces import get_supported_forces
 
-from .model import ForceRecord, SceneFileError
+from .model import SceneFileError
 
 
 def _registry() -> dict[str, type[Force]]:

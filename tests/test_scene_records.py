@@ -4,7 +4,7 @@ from datetime import datetime
 
 from scene_fixtures import make_scene
 
-from physics_sim.scene.model import ForceRecord
+from physics_sim.core import ForceRecord
 from physics_sim.scene.records import (
     ACTION_LOADED,
     ACTION_SAVED,

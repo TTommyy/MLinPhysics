@@ -3,13 +3,14 @@
 import re
 from numbers import Number
 
+from physics_sim.core.color import sanitize_color
+
 __all__: list[str] = [
     "format_number",
     "format_vector_for_display",
     "parse_vector_from_text",
     "format_numbers_in_text",
     "color_to_rgba",
-    "sanitize_color",
     "get_display_size",
 ]
 
@@ -78,17 +79,6 @@ def format_numbers_in_text(text: str, decimals: int = DECIMALS) -> str:
             return match.group(0)
 
     return _NUMBER_RE.sub(_sub, str(text))
-
-
-def sanitize_color(color, fallback=(128, 128, 128)) -> tuple[int, int, int]:
-    """Clamp a color-like value to an RGB tuple of ints in 0..255."""
-    try:
-        vals = [float(c) for c in list(color)[:3]]
-        if len(vals) < 3:
-            raise ValueError
-        return tuple(int(round(min(255.0, max(0.0, v)))) for v in vals)
-    except (TypeError, ValueError):
-        return tuple(fallback)
 
 
 def color_to_rgba(color, alpha: float = 1.0) -> tuple[float, float, float, float]:

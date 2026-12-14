@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from scene_fixtures import make_scene
 
+from physics_sim.core import ForceRecord, SceneData
 from physics_sim.scene import codec
 from physics_sim.scene.codec import (
     ensure_scene_extension,
@@ -15,13 +16,7 @@ from physics_sim.scene.codec import (
     read_scene_summary,
     write_scene,
 )
-from physics_sim.scene.model import (
-    FORMAT_VERSION,
-    ForceRecord,
-    SceneData,
-    SceneFileError,
-    SceneSummary,
-)
+from physics_sim.scene.model import FORMAT_VERSION, SceneFileError, SceneSummary
 
 DIMS = (2, 3)
 

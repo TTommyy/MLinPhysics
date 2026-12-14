@@ -14,6 +14,13 @@ class Force(ABC):
     def __init__(self, name: str):
         self.name = name
 
+    def set_dimensions(self, dimensions: int) -> None:
+        """Called by the engine the force is added to, with its dimensions (2 or 3).
+
+        For defaults that depend on them. Values the user has chosen must stay.
+        """
+        return None
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         """Validate that this force is compatible with ``dimensions`` (2 or 3).
 

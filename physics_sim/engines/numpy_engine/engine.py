@@ -44,15 +44,6 @@ class NumpyPhysicsEngine(
         StorageMixin.__init__(self)
         self._paused: bool = False
 
-    def add_force(self, force) -> None:
-        if (
-            hasattr(force, "_acceleration")
-            and getattr(force, "_acceleration") is None
-            and hasattr(force, "_resolved_dim")
-        ):
-            force._resolved_dim = self._dimensions
-        super().add_force(force)
-
     def step(self, dt: float) -> None:
         """Advance simulation using vectorized Euler integration with PBD constraints."""
         if is_bool_like(dt):

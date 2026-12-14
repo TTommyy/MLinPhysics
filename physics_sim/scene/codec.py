@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from physics_sim.core import ForceRecord, SceneData
 from physics_sim.core.validation import validate_bounds
 
 from .model import (
@@ -16,8 +17,6 @@ from .model import (
     GROUP_COLUMNS,
     SCENE_EXTENSION,
     SCENE_KINDS,
-    ForceRecord,
-    SceneData,
     SceneFileError,
     SceneSummary,
 )

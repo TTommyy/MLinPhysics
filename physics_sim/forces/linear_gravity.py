@@ -79,6 +79,10 @@ class LinearGravityForce(Force):
         acc = self.acceleration
         return -float(acc[-1])
 
+    def set_dimensions(self, dimensions: int) -> None:
+        if self._acceleration is None:
+            self._resolved_dim = dimensions
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         if dimensions not in SUPPORTED_DIMENSIONS:
             raise ValueError(f"Unsupported dimensions: {dimensions}")

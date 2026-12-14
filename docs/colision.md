@@ -10,7 +10,7 @@ Each step builds a tree of bounding boxes (BVH) to find the pairs that might tou
 
 ## Detection Strategy
 
-- **Boundary Collisions**: Check each ball against 4 viewport boundaries
+- **Boundary Collisions**: Check each ball against the walls of the simulation (4 in 2D, 6 in 3D)
 - **Ball-Ball Collisions**: Check the pairs whose bounding boxes overlap
 - **Ball-Obstacle Collisions**: Check overlapping ball-circle and ball-rectangle pairs separately
 
@@ -84,7 +84,7 @@ Tangential damping at contact surface between entities.
 
 - **Ball-Ball**: Average friction of both balls (f_avg = (f₁ + f₂) / 2)
 - **Ball-Obstacle**: Average friction of ball and obstacle
-- **Boundary**: Uses ball's friction coefficient
+- **Boundary**: No friction (see [Boundary Collisions](#boundary-collisions))
 
 ## Impulse Calculation
 
@@ -98,10 +98,14 @@ Tangential impulse magnitude scales with normal collision strength.
 
 ## Boundary Collisions
 
-- Detect when ball radius extends past viewport boundary
+- Detect when ball radius extends past a wall
 - Separate ball back inside boundary
 - Apply restitution to normal component of velocity
-- Friction applies to tangential component
+- No friction: the tangential component and the rotation of the ball don't change
+
+**Planned:** how walls behave should be configurable, for example their friction and
+bounciness. Today there is no setting for walls. To get a surface with friction, use a
+rectangle obstacle.
 
 ## Ball-Ball Collisions
 

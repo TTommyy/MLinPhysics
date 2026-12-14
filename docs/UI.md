@@ -17,6 +17,7 @@ In 3D, with the `heat` force style:
 - 2D or 3D
 - Grid
 - Forces
+- Entities: hides balls, obstacles and shadows (`E`). They are drawn anyway in Add Mode and while selecting a scene, and a hidden ball can still be clicked while paused.
 - Pause
 - Speed: a bar with nine stops from 1/16x to 16x. It works while paused, and pausing doesn't change it.
 

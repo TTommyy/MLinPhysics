@@ -36,6 +36,26 @@ def test_screen_points_lead_back_to_the_same_place(dims):
     np.testing.assert_allclose(viewport.to_physics(x, y), center + offset, atol=1e-9)
 
 
+@pytest.mark.parametrize("dims", [2, 3])
+def test_screen_matrix_agrees_with_to_screen(dims):
+    viewport = _viewport(dims)
+    rng = np.random.default_rng(5)
+    for change in (
+        lambda: None,
+        lambda: viewport.orbit(0.9, 0.4),
+        lambda: viewport.zoom_by(1.7),
+        lambda: viewport.set_region(10, 40, 500, 700),
+    ):
+        change()
+        matrix = viewport.screen_matrix()
+        assert matrix.shape == (4, 4)
+        np.testing.assert_array_equal(matrix[2], 0.0)
+        points = rng.uniform(0.0, 1.0, (50, dims)) * np.array(BOUNDS[:dims])
+        homogeneous = np.concatenate([points, np.zeros((50, 3 - dims)), np.ones((50, 1))], axis=1)
+        x, y, _, w = (homogeneous @ matrix.T).T
+        np.testing.assert_allclose(np.stack([x / w, y / w], axis=-1), viewport.to_screen(points), atol=1e-6)
+
+
 def test_points_beside_the_box_have_no_place_in_3d():
     assert _viewport().to_physics(31.0, 21.0) is None
 

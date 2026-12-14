@@ -25,6 +25,7 @@ class DisplayControls:
         self.on_grid_toggle = None
         self.on_pause_toggle = None
         self.on_forces_toggle = None
+        self.on_entities_toggle = None
         self.on_dimension_toggle = None
         self.on_edit_entity = None
         self.on_speed_change = None
@@ -50,6 +51,10 @@ class DisplayControls:
         self.forces_button = FlatButton("Forces: OFF", color=_state_color(False))
         self.forces_button.bind(on_release=self._toggle_forces)
         self.layout.add_widget(self.forces_button)
+
+        self.entities_button = FlatButton("Entities: ON", color=_state_color(True))
+        self.entities_button.bind(on_release=self._toggle_entities)
+        self.layout.add_widget(self.entities_button)
 
         self.pause_button = FlatButton("Pause: OFF", color=_state_color(False))
         self.pause_button.bind(on_release=self._toggle_pause)
@@ -102,6 +107,11 @@ class DisplayControls:
         if self.on_forces_toggle:
             self.on_forces_toggle()
 
+    def _toggle_entities(self, *_):
+        """Toggle drawing of entities."""
+        if self.on_entities_toggle:
+            self.on_entities_toggle()
+
     def set_dimensions(self, dimensions: int):
         """Set 2D/3D toggle button state programmatically."""
         if dimensions not in (2, 3):
@@ -126,6 +136,11 @@ class DisplayControls:
         """Set forces overlay state."""
         self.forces_button.text = f"Forces: {'ON' if enabled else 'OFF'}"
         self.forces_button.set_color(_state_color(enabled))
+
+    def set_entities_enabled(self, enabled: bool):
+        """Set entities display state."""
+        self.entities_button.text = f"Entities: {'ON' if enabled else 'OFF'}"
+        self.entities_button.set_color(_state_color(enabled))
 
     def set_speed(self, speed: float):
         """Show a speed, without calling ``on_speed_change``."""

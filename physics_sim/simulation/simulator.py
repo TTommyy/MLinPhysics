@@ -35,6 +35,7 @@ KEY_NAMES = {
     9: "tab",
     103: "g",
     102: "f",
+    101: "e",
     97: "a",
     32: "space",
     45: "minus",
@@ -147,6 +148,7 @@ class Simulator(App):
         display.on_pause_toggle = self._on_pause_toggle
         display.on_speed_change = self.set_speed
         display.on_forces_toggle = self._on_forces_toggle
+        display.on_entities_toggle = self._on_entities_toggle
         display.on_edit_entity = self._on_edit_entity_button
         editor.on_save = self._on_entity_editor_save
         editor.on_delete = self._on_entity_editor_delete
@@ -174,6 +176,9 @@ class Simulator(App):
         )
         self.control_section.display_controls.set_forces_enabled(
             self.viewport_section.renderer.show_forces
+        )
+        self.control_section.display_controls.set_entities_enabled(
+            self.viewport_section.renderer.show_entities
         )
         self.control_section.display_controls.set_pause_enabled(
             self.engine.is_paused()
@@ -413,6 +418,8 @@ class Simulator(App):
         else:
             renderer.selected_entity_ids = {selected} if selected else set()
 
+        renderer.entities_needed = self.add_mode or self.scene.is_editing
+
         render_data = self.engine.get_render_data()
         if (
             not self.engine.is_paused()
@@ -457,6 +464,8 @@ class Simulator(App):
             self._on_grid_toggle()
         elif key == "f":
             self._on_forces_toggle()
+        elif key == "e":
+            self._on_entities_toggle()
         elif key == "minus":
             self._move_speed(-1)
         elif key == "equals":
@@ -643,6 +652,13 @@ class Simulator(App):
         renderer.toggle_forces()
         self.control_section.display_controls.set_forces_enabled(
             renderer.show_forces
+        )
+
+    def _on_entities_toggle(self):
+        renderer = self.viewport_section.renderer
+        renderer.toggle_entities()
+        self.control_section.display_controls.set_entities_enabled(
+            renderer.show_entities
         )
 
     def _on_entity_editor_save(self, params: dict):

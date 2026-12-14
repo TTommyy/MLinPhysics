@@ -30,6 +30,9 @@ class Renderer(ABC):
         self.clock = clock
         self.show_grid = True
         self.show_forces = False
+        self.show_entities = True
+        # Set by the caller: draw the entities even when they are switched off
+        self.entities_needed = False
         self.selected_entity_ids: set[str] = set()
         self._paused = False
 
@@ -45,9 +48,12 @@ class Renderer(ABC):
         else:
             self.forces.clear()
         # After the forces, whose tint has to be the one of this frame
-        self.entities.render(
-            self.viewport, entities, self.selected_entity_ids, self.forces.tint_at
-        )
+        if self.show_entities or self.entities_needed:
+            self.entities.render(
+                self.viewport, entities, self.selected_entity_ids, self.forces.tint_at
+            )
+        else:
+            self.entities.clear()
 
     def clear(self) -> None:
         self.grid.clear()
@@ -69,6 +75,9 @@ class Renderer(ABC):
 
     def toggle_forces(self) -> None:
         self.show_forces = not self.show_forces
+
+    def toggle_entities(self) -> None:
+        self.show_entities = not self.show_entities
 
     def pause(self) -> None:
         self._paused = True

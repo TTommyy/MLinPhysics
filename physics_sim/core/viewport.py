@@ -151,6 +151,32 @@ class Viewport:
             axis=-1,
         )
 
+    def screen_matrix(self) -> np.ndarray:
+        """4x4 matrix from a point in the simulation to screen coordinates.
+
+        For ``x, y, _, w = matrix @ (*point, 1)``, with z = 0 in 2D, the screen position
+        is ``(x / w, y / w)``, as ``to_screen`` gives. The third row is zeros.
+        """
+        matrix = np.zeros((4, 4))
+        matrix[3, 3] = 1.0
+        if self.dimensions == 2:
+            matrix[0, 0] = matrix[1, 1] = self.pixels_per_unit
+            matrix[0, 3], matrix[1, 3] = self._origin
+            return matrix
+        camera = self.camera
+        center = 0.5 * self.bounds
+        # w is (distance + depth) / distance. project() limits it from below, but that
+        # never applies inside the box.
+        matrix[3, :3] = camera.forward / camera.distance
+        matrix[3, 3] = 1.0 - center @ camera.forward / camera.distance
+        for row, axis, middle in (
+            (0, camera.right, self.region.center_x),
+            (1, camera.up, self.region.center_y),
+        ):
+            matrix[row, :3] = self.pixels_per_unit * axis + middle * matrix[3, :3]
+            matrix[row, 3] = -self.pixels_per_unit * (axis @ center) + middle * matrix[3, 3]
+        return matrix
+
     def to_physics(self, x: float, y: float) -> np.ndarray | None:
         """Place in the simulation at a screen position.
 

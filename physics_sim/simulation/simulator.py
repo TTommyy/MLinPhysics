@@ -9,10 +9,13 @@ from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.textinput import TextInput
 
-from physics_sim.core import PhysicsEngine, SceneData
+from physics_sim.core import BallStates, PhysicsEngine, SceneData
 from physics_sim.forces import get_supported_forces
+from physics_sim.simulation.blending import blend
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
+from physics_sim.simulation.sim_clock import SimClock
+from physics_sim.speeds import SPEEDS
 from physics_sim.ui import EntitySelector
 from physics_sim.ui.sections import (
     ControlPanelSection,
@@ -34,6 +37,8 @@ KEY_NAMES = {
     102: "f",
     97: "a",
     32: "space",
+    45: "minus",
+    61: "equals",
 }
 
 
@@ -97,6 +102,10 @@ class Simulator(App):
         self._inventory_timer = 0.0
         self.simulation_time = 0.0
 
+        self.clock = SimClock(config.timestep)
+        self._before: BallStates | None = None
+        self._after: BallStates | None = None
+
     # ------------------------------------------------------------------ layout
     def _build_root(self) -> BoxLayout:
         cfg = self._config
@@ -136,6 +145,7 @@ class Simulator(App):
         display.on_dimension_toggle = self._on_dimension_toggle
         display.on_grid_toggle = self._on_grid_toggle
         display.on_pause_toggle = self._on_pause_toggle
+        display.on_speed_change = self.set_speed
         display.on_forces_toggle = self._on_forces_toggle
         display.on_edit_entity = self._on_edit_entity_button
         editor.on_save = self._on_entity_editor_save
@@ -212,10 +222,21 @@ class Simulator(App):
     def pause(self) -> None:
         self.engine.toggle_pause()
         self.viewport_section.renderer.toggle_pause()
+        self.clock.show_exact()
         self.control_section.display_controls.set_pause_enabled(
             self.engine.is_paused()
         )
         self.update_status()
+
+    def set_speed(self, speed: float) -> None:
+        self.clock.speed = speed
+        self.control_section.display_controls.set_speed(speed)
+        self.control_section.status_display.update_speed(speed, 1.0)
+
+    def _move_speed(self, stops: int) -> None:
+        index = SPEEDS.index(self.clock.speed) + stops
+        if 0 <= index < len(SPEEDS):
+            self.set_speed(SPEEDS[index])
 
     # ------------------------------------------------------------------ 2D / 3D switching
     def set_dimensions(self, dimensions: int) -> None:
@@ -257,6 +278,8 @@ class Simulator(App):
         """Switch the app to ``new_engine``, whose bounds are already in the config."""
         dims = new_engine.dimensions
         self.engine = new_engine
+        self._before = self._after = None
+        self.clock.show_exact()
 
         self.viewport_section.renderer.set_bounds(new_engine.bounds)
 
@@ -311,8 +334,7 @@ class Simulator(App):
     # ------------------------------------------------------------------ loop
     def on_update(self, delta_time: float):
         if not self.engine.is_paused():
-            self.engine.step(self._config.timestep)
-            self.simulation_time += self._config.timestep
+            self._run_steps(delta_time)
 
         self._fps_counter += 1
         self._fps_timer += delta_time
@@ -320,6 +342,10 @@ class Simulator(App):
             self._current_fps = self._fps_counter / self._fps_timer
             self._fps_counter = 0
             self._fps_timer = 0.0
+            kept_up = self.clock.take_kept_up()
+            self.control_section.status_display.update_speed(
+                self.clock.speed, 1.0 if self.engine.is_paused() else kept_up
+            )
 
         if not self.engine.is_paused():
             self._energy_timer += delta_time
@@ -339,6 +365,23 @@ class Simulator(App):
             self._inventory_timer = 0.0
 
         self.on_draw()
+
+    def _run_steps(self, delta_time: float) -> None:
+        first = True
+
+        def step():
+            nonlocal first
+            if first:
+                # The user may have changed something since the last frame.
+                self._before = self.engine.get_ball_states()
+                first = False
+            else:
+                self._before = self._after
+            self.engine.step(self._config.timestep)
+            self._after = self.engine.get_ball_states()
+            self.simulation_time += self._config.timestep
+
+        self.clock.run(delta_time, step)
 
     def _sample_energy(self):
         energies = self.engine.get_energies()
@@ -370,8 +413,15 @@ class Simulator(App):
         else:
             renderer.selected_entity_ids = {selected} if selected else set()
 
+        render_data = self.engine.get_render_data()
+        if (
+            not self.engine.is_paused()
+            and self._before is not None
+            and self._after is not None
+        ):
+            blend(render_data, self._before, self._after, self.clock.part)
         self.viewport_section.render_with_data(
-            self.engine.get_render_data(), self.engine.get_forces_render_data
+            render_data, self.engine.get_forces_render_data
         )
 
         self.control_section.status_display.update_debug_info(
@@ -407,6 +457,10 @@ class Simulator(App):
             self._on_grid_toggle()
         elif key == "f":
             self._on_forces_toggle()
+        elif key == "minus":
+            self._move_speed(-1)
+        elif key == "equals":
+            self._move_speed(1)
         elif key == "space":
             self._on_pause_toggle()
         elif key == "a":

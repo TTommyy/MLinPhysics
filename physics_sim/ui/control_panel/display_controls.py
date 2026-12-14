@@ -1,3 +1,6 @@
+from kivy.uix.slider import Slider
+
+from physics_sim.speeds import DEFAULT_SPEED, SPEEDS, format_speed
 from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
     BUTTON_COLOR,
@@ -24,6 +27,8 @@ class DisplayControls:
         self.on_forces_toggle = None
         self.on_dimension_toggle = None
         self.on_edit_entity = None
+        self.on_speed_change = None
+        self._setting_speed = False
 
         self.layout = vbox(spacing=6)
         self._build()
@@ -50,6 +55,19 @@ class DisplayControls:
         self.pause_button.bind(on_release=self._toggle_pause)
         self.layout.add_widget(self.pause_button)
 
+        self.speed_label = TextLabel(f"Speed: {format_speed(DEFAULT_SPEED)}", font_size=12)
+        self.layout.add_widget(self.speed_label)
+        self.speed_slider = Slider(
+            min=0,
+            max=len(SPEEDS) - 1,
+            step=1,
+            value=SPEEDS.index(DEFAULT_SPEED),
+            size_hint_y=None,
+            height=28,
+        )
+        self.speed_slider.bind(value=self._on_speed_slider)
+        self.layout.add_widget(self.speed_slider)
+
     def _toggle_dimension(self, *_):
         """Toggle between 2D and 3D simulation modes."""
         new_dim = 3 if self.dimensions == 2 else 2
@@ -70,6 +88,14 @@ class DisplayControls:
         self.set_pause_enabled(not self.is_paused)
         if self.on_pause_toggle:
             self.on_pause_toggle()
+
+    def _on_speed_slider(self, _slider, value):
+        if self._setting_speed:
+            return
+        speed = SPEEDS[int(round(value))]
+        self.speed_label.text = f"Speed: {format_speed(speed)}"
+        if self.on_speed_change:
+            self.on_speed_change(speed)
 
     def _toggle_forces(self, *_):
         """Toggle forces overlay display."""
@@ -100,6 +126,15 @@ class DisplayControls:
         """Set forces overlay state."""
         self.forces_button.text = f"Forces: {'ON' if enabled else 'OFF'}"
         self.forces_button.set_color(_state_color(enabled))
+
+    def set_speed(self, speed: float):
+        """Show a speed, without calling ``on_speed_change``."""
+        self._setting_speed = True
+        try:
+            self.speed_slider.value = SPEEDS.index(speed)
+        finally:
+            self._setting_speed = False
+        self.speed_label.text = f"Speed: {format_speed(speed)}"
 
     def set_scene_locked(self, locked: bool):
         """Disable the controls that can't be used while selecting a scene."""

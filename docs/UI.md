@@ -18,9 +18,11 @@ In 3D, with the `heat` force style:
 - Grid
 - Forces
 - Pause
+- Speed: a bar with nine stops from 1/16x to 16x. It works while paused, and pausing doesn't change it.
 
 ## Debugs
 - FPS
+- Speed: `Speed: 16x`, or `Speed: 9.3x of 16x` when the computer can't keep up
 - Entitys count
 
 ## Entity Editor
@@ -122,6 +124,8 @@ All numeric values are displayed with two decimal places.
 | `G` | Toggle grid |
 | `F` | Toggle the force field |
 | `Space` | Pause / resume |
+| `-` | One speed stop slower |
+| `=` | One speed stop faster |
 | Right drag (3D) | Orbit the camera |
 | `Esc` | Close a scene dialog, leave scene selection, or leave Add Mode; otherwise quit |
 

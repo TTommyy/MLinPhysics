@@ -1,3 +1,4 @@
+from physics_sim.speeds import DEFAULT_SPEED, format_speed
 from physics_sim.ui.utils import format_number
 from physics_sim.ui.widgets import MUTED_TEXT_COLOR, TextLabel, vbox
 
@@ -16,6 +17,8 @@ class StatusDisplay:
         self.layout.add_widget(TextLabel("Status", font_size=13, bold=True))
         self.fps_label = TextLabel("FPS: 0.00", font_size=12)
         self.layout.add_widget(self.fps_label)
+        self.speed_label = TextLabel(f"Speed: {format_speed(DEFAULT_SPEED)}", font_size=12)
+        self.layout.add_widget(self.speed_label)
         self.mode_label = TextLabel("Mode: Running", font_size=12)
         self.layout.add_widget(self.mode_label)
         self.counts_label = TextLabel(
@@ -49,6 +52,14 @@ class StatusDisplay:
         else:
             self.entity_count_labels = {"no_entities": "No entities"}
             self.counts_label.text = "No entities"
+
+    def update_speed(self, chosen: float, kept_up: float):
+        """Show the chosen speed, and the speed reached when it fell short."""
+        text = f"Speed: {format_speed(chosen)}"
+        if kept_up < 0.95:
+            text = f"Speed: {format_speed(chosen * kept_up)} of {format_speed(chosen)}"
+        if self.speed_label.text != text:
+            self.speed_label.text = text
 
     def set_mode(self, add_mode: bool, paused: bool, selecting: bool = False):
         """Display current interaction mode."""

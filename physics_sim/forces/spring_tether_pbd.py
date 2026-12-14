@@ -32,6 +32,10 @@ class SpringTetherPBDForce(Force):
         return "SpringTetherPBD"
 
     @classmethod
+    def get_description(cls) -> str:
+        return "Ties every ball to a point with a spring."
+
+    @classmethod
     def is_unique(cls) -> bool:
         return True
 

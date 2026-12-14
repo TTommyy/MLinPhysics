@@ -1,98 +1,81 @@
-from physics_sim.ui.widgets import (
-    BUTTON_ACTIVE_COLOR,
-    BUTTON_COLOR,
-    FlatButton,
-    hbox,
-)
-
-
-def _type_name(entity_class: type) -> str:
-    """Short enough for half the panel: ``Circle`` for CircleObstacle."""
-    return entity_class.__name__.removesuffix("Obstacle")
+from physics_sim.ui.utils import entity_type_name
+from physics_sim.ui.widgets import FlatButton, hbox, on_off_color
 
 
 class PlacementControls:
-    """Widget group for entity placement controls."""
+    """One button per type of entity. It starts adding that type, or stops."""
 
-    def __init__(self, button_width: int | None = None):
+    def __init__(self):
         self.add_mode = False
         self.available_entity_types: list[type] = []
         self.selected_entity_type_index = 0
-        self.button_width = button_width
+        self.type_buttons: dict[str, FlatButton] = {}
 
         self.on_add_mode_toggle = None
         self.on_object_type_change = None
 
-        self.layout = hbox(spacing=5)
-        self._build()
+        self.layout = hbox(spacing=4)
 
-    def _build(self):
-        """Build widget layout."""
-        self.add_mode_button = FlatButton("Add: OFF")
-        self.add_mode_button.bind(on_release=self._toggle_add_mode)
-        self.layout.add_widget(self.add_mode_button)
+    def _press(self, index: int) -> None:
+        if self.add_mode and index == self.selected_entity_type_index:
+            self._switch(False)
+        else:
+            self._select(index)
+            if not self.add_mode:
+                self._switch(True)
 
-        self.object_type_button = FlatButton("(no types)")
-        self.object_type_button.bind(on_release=self._cycle_object_type)
-        self.layout.add_widget(self.object_type_button)
-
-    def _refresh_add_mode_button(self):
-        self.add_mode_button.text = f"Add: {'ON' if self.add_mode else 'OFF'}"
-        self.add_mode_button.set_color(
-            BUTTON_ACTIVE_COLOR if self.add_mode else BUTTON_COLOR
-        )
-
-    def _toggle_add_mode(self, *_):
-        """Toggle add mode on/off."""
-        self.add_mode = not self.add_mode
-        self._refresh_add_mode_button()
+    def _switch(self, enabled: bool) -> None:
+        self.set_add_mode(enabled)
         if self.on_add_mode_toggle:
-            self.on_add_mode_toggle(self.add_mode)
+            self.on_add_mode_toggle(enabled)
 
-    def _cycle_object_type(self, *_):
-        """Cycle through available entity types."""
-        if not self.available_entity_types:
-            return
-
-        self.selected_entity_type_index = (self.selected_entity_type_index + 1) % len(
-            self.available_entity_types
-        )
-        entity_class = self.available_entity_types[self.selected_entity_type_index]
-        self.object_type_button.text = f"{_type_name(entity_class)} \u203a"
+    def _select(self, index: int) -> None:
+        self.selected_entity_type_index = index
+        self._refresh()
         if self.on_object_type_change:
-            self.on_object_type_change(entity_class)
+            self.on_object_type_change(self.available_entity_types[index])
 
-    def set_add_mode(self, enabled: bool):
+    def _refresh(self) -> None:
+        for index, button in enumerate(self.type_buttons.values()):
+            adding = self.add_mode and index == self.selected_entity_type_index
+            button.set_color(on_off_color(adding))
+
+    def set_add_mode(self, enabled: bool) -> None:
         """Set add mode programmatically (does not fire callbacks)."""
         self.add_mode = enabled
-        self._refresh_add_mode_button()
+        self._refresh()
 
-    def set_available_entity_types(self, entity_types: list[type]):
-        """Set available entity types."""
+    def set_available_entity_types(self, entity_types: list[type]) -> None:
         self.available_entity_types = list(entity_types)
         self.selected_entity_type_index = 0
-        if entity_types:
-            self.object_type_button.text = f"{_type_name(entity_types[0])} \u203a"
-        else:
-            self.object_type_button.text = "(no types)"
+        self.layout.clear_widgets()
+        self.type_buttons = {}
+        for index, entity_class in enumerate(entity_types):
+            name = entity_type_name(entity_class)
+            # Sizes fit the length of the names, which differ a lot
+            button = FlatButton(f"+ {name}", font_size=12, size_hint_x=len(name) + 4)
+            button.bind(on_release=lambda _button, index=index: self._press(index))
+            self.type_buttons[name] = button
+            self.layout.add_widget(button)
+        self._refresh()
 
     def get_selected_entity_type(self) -> type | None:
-        """Get currently selected entity type."""
         if self.available_entity_types:
             return self.available_entity_types[self.selected_entity_type_index]
         return None
 
-    def cycle_type(self):
-        """Cycle to next entity type (for keyboard shortcut)."""
-        self._cycle_object_type(None)
+    def cycle_type(self) -> None:
+        """Go to the next entity type, for the keyboard shortcut."""
+        if self.available_entity_types:
+            count = len(self.available_entity_types)
+            self._select((self.selected_entity_type_index + 1) % count)
 
-    def set_scene_locked(self, locked: bool):
+    def set_scene_locked(self, locked: bool) -> None:
         """Disable placement while selecting a scene."""
-        self.add_mode_button.disabled = locked
-        self.object_type_button.disabled = locked
+        for button in self.type_buttons.values():
+            button.disabled = locked
 
     def get_layout(self):
-        """Get the widget layout."""
         return self.layout
 
 

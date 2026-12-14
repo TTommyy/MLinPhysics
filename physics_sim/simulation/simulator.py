@@ -9,7 +9,7 @@ from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.textinput import TextInput
 
-from physics_sim.core import BallStates, PhysicsEngine, SceneData
+from physics_sim.core import BallStates, Force, PhysicsEngine, SceneData
 from physics_sim.forces import get_supported_forces
 from physics_sim.simulation.blending import blend
 from physics_sim.simulation.config import SimulationConfig
@@ -100,6 +100,8 @@ class Simulator(App):
         self.styles = StyleController(self)
 
         self.add_mode = False
+        # The values of forces that are off
+        self._inactive_forces: dict[type[Force], Force] = {}
 
         self._fps_timer = 0.0
         self._fps_counter = 0
@@ -160,13 +162,13 @@ class Simulator(App):
         speed.on_speed_change = self.set_speed
         style.on_forces_toggle = self._on_forces_toggle
         style.on_entities_toggle = self._on_entities_toggle
-        editor.on_save = self._on_entity_editor_save
+        editor.on_change = self._on_entity_change
         editor.on_delete = self._on_entity_editor_delete
+        editor.on_close = self._on_entity_editor_close
 
         self.force_manager_section.on_force_toggle = self._on_force_toggle
-        self.force_manager_section.on_force_params_update = (
-            self._on_force_params_update
-        )
+        self.force_manager_section.on_parameter_change = self._on_force_change
+        self.force_manager_section.get_inactive_force = self._inactive_force
 
         self.viewport_section.on_click = self._on_viewport_click
         self.viewport_section.on_camera_changed = self._on_camera_changed
@@ -293,6 +295,7 @@ class Simulator(App):
         """Switch the app to ``new_engine``, whose bounds are already in the config."""
         dims = new_engine.dimensions
         self.engine = new_engine
+        self._inactive_forces.clear()
         self._before = self._after = None
         self.clock.show_exact()
 
@@ -517,42 +520,29 @@ class Simulator(App):
             return
 
         viewport = self.viewport_section.renderer.viewport
-        dims = self.engine.dimensions
-
-        if dims == 3:
-            if self.add_mode:
-                pos_3d = viewport.to_physics(x, y)
-                if pos_3d is None:
-                    logger.info("Click outside 3D simulation box; entity not added")
-                    return
-                self._add_entity_at(pos_3d)
-                return
-
-            if self.engine.is_paused():
-                render_data = self.engine.get_render_data()
-                selected_id = self.entity_selector.select_entity_screen_3d(
-                    x, y, render_data, viewport
-                )
-                if selected_id:
-                    self._load_entity_into_editor(selected_id)
-                else:
-                    self.control_section.entity_editor.clear()
-            return
-
-        click_pos = viewport.to_physics(x, y)
-
         if self.add_mode:
-            self._add_entity_at(click_pos)
+            place = viewport.to_physics(x, y)
+            if place is None:
+                logger.info("Click outside 3D simulation box; entity not added")
+                return
+            self._add_entity_at(place)
             return
 
-        if self.engine.is_paused():
-            render_data = self.engine.get_render_data()
-            selected_id = self.entity_selector.select_entity(click_pos, render_data)
-            if selected_id:
-                self._load_entity_into_editor(selected_id)
-            else:
-                logger.debug("No entity selected at click position")
-                self.control_section.entity_editor.clear()
+        render_data = self.engine.get_render_data()
+        if self.engine.dimensions == 3:
+            selected_id = self.entity_selector.select_entity_screen_3d(
+                x, y, render_data, viewport
+            )
+        else:
+            selected_id = self.entity_selector.select_entity(
+                viewport.to_physics(x, y), render_data
+            )
+        if not selected_id:
+            self.control_section.entity_editor.clear()
+            return
+        if not self.engine.is_paused():
+            self.pause()
+        self._load_entity_into_editor(selected_id)
 
     def _add_entity_at(self, click_pos: np.ndarray):
         entity_class = (
@@ -667,27 +657,24 @@ class Simulator(App):
             renderer.show_entities
         )
 
-    def _on_entity_editor_save(self, params: dict):
-        logger.info("Saving entity from editor")
-        editor = self.control_section.entity_editor
-        entity = editor.entity_instance
-        if not entity:
+    def _on_entity_change(self, entity_id: str, name: str, value) -> None:
+        """Change one parameter. Raises ``ValueError`` if the value isn't possible."""
+        entity = self.engine.get_entity_for_editing(entity_id)
+        if entity is None:
             return
-        try:
-            entity.update_physics_data(params)
-            success = self.engine.update_entity_from_object(entity)
-            if success:
-                logger.info(f"Entity updated: {entity.__class__.__name__}")
-                errors = list(editor.validation_errors)
-                self._load_entity_into_editor(entity.id)
-                if errors:
-                    editor.validation_errors = errors
-                    editor.report_errors()
-                self.refresh_inventory()
-            else:
-                logger.error("Failed to update entity in engine")
-        except Exception as e:
-            logger.error(f"Failed to update entity: {e}")
+        if not entity.update_physics_data({name: value}):
+            raise ValueError(f"{value} isn't possible.")
+        self.engine.update_entity_from_object(entity)
+        logger.info(f"Changed {name} of entity {entity_id}")
+        self.refresh_inventory()
+
+    def _on_entity_editor_close(self) -> None:
+        if self.add_mode:
+            self.control_section.placement_controls.set_add_mode(False)
+            self.set_add_mode(False)
+            return
+        self.entity_selector.clear_selection()
+        self.control_section.entity_editor.clear()
 
     def _on_entity_editor_delete(self, entity_id):
         logger.info(f"Delete entity {entity_id} from engine")
@@ -715,28 +702,31 @@ class Simulator(App):
             return force_class(center=center)
         return force_class()
 
-    def _on_force_toggle(self, force_class: type, enabled: bool):
-        force_name = force_class.__name__
-        logger.info(f"Force toggle: {force_name} -> {enabled}")
+    def _inactive_force(self, force_class: type[Force]) -> Force:
+        """Holds the values of a force that is off, for when it is turned on."""
+        if force_class not in self._inactive_forces:
+            force = self._create_default_force_for_engine(force_class)
+            force.set_dimensions(self.engine.dimensions)
+            self._inactive_forces[force_class] = force
+        return self._inactive_forces[force_class]
 
+    def _on_force_toggle(self, force_class: type[Force], enabled: bool) -> None:
+        logger.info(f"Force toggle: {force_class.__name__} -> {enabled}")
         if enabled:
-            self.engine.add_force(self._create_default_force_for_engine(force_class))
-            logger.info(f"Added force: {force_name}")
+            values = self._inactive_force(force_class).get_settable_parameters()
+            # Not the old object, because an explosion that is over would stay over
+            force = self._create_default_force_for_engine(force_class)
+            force.update_parameters({name: meta["default"] for name, meta in values.items()})
+            self.engine.add_force(force)
         else:
-            for force in list(self.engine.get_forces()):
-                if type(force).__name__ == force_name:
-                    self.engine.remove_force(force)
-                    logger.info(f"Removed force: {force_name}")
-                    break
-
+            active = [f for f in self.engine.get_forces() if type(f) is force_class]
+            for force in active:
+                self.engine.remove_force(force)
+                self._inactive_forces[force_class] = force
         self.force_manager_section.update_active_forces(self.engine.get_forces())
 
-    def _on_force_params_update(self, force_instance, params: dict):
-        force_name = type(force_instance).__name__
-        logger.info(f"Updating force parameters: {force_name}")
-        if force_instance.update_parameters(params):
-            logger.info(f"Force parameters updated: {force_name}")
-        else:
-            logger.error(f"Failed to update force parameters: {force_name}")
-
-        self.force_manager_section.update_active_forces(self.engine.get_forces())
+    def _on_force_change(self, force: Force, name: str, value) -> None:
+        """Change one parameter. Raises ``ValueError`` if the value isn't possible."""
+        if not force.update_parameters({name: value}):
+            raise ValueError(f"{value} isn't possible.")
+        logger.info(f"Changed {name} of {type(force).__name__}")

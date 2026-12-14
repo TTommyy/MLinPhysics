@@ -358,8 +358,10 @@ def check_place_beyond_float32():
             sim.pause()
             sim._load_entity_into_editor("a")
             editor = sim.control_section.entity_editor
-            editor.editor_vector_fields["position"].text = "1e39, 2" + ", 2" * (dims - 2)
-            editor.save_button.dispatch("on_release")
+            editor.group_buttons["Motion"].dispatch("on_release")
+            for box, text in zip(editor.fields.fields["position"].inputs, ["1e39", "2", "2"]):
+                box.text = text
+            editor.fields.commit()
             assert sim.engine.get_ball_states().positions[0, 0] == 1e39
             _go_on(sim, 3)
             recorded = {name: _path(sim, name) for name in "ab"}

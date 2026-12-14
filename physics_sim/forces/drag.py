@@ -77,6 +77,10 @@ class DragForce(Force):
     def get_name(cls) -> str:
         return "Drag"
 
+    @classmethod
+    def get_description(cls) -> str:
+        return "Slows balls down, as air does."
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         if dimensions not in SUPPORTED_DIMENSIONS:
             raise ValueError(f"Unsupported dimensions: {dimensions}")

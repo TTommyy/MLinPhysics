@@ -105,14 +105,18 @@ class TextLabel(Label):
             **kwargs,
         )
         self._min_height = dp(18) if min_height is None else min_height
-        self.bind(width=self._update_text_size, texture_size=self._update_height)
+        self.bind(
+            width=self._update_text_size, texture_size=self._update_height, text=self._update_height
+        )
         self._update_text_size()
+        self._update_height()
 
     def _update_text_size(self, *_):
         self.text_size = (max(self.width, 1), None)
 
     def _update_height(self, *_):
-        self.height = max(self._min_height, self.texture_size[1] + dp(2))
+        text_height = self.texture_size[1] + dp(2) if self.text else 0
+        self.height = max(self._min_height, text_height)
 
 
 class FlatButton(Button):

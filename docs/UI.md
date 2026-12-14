@@ -23,7 +23,7 @@ one. See [Styles](./styles.md) for pictures.
 - Trails: the paths of `ALL` balls, or of the `CHOSEN` ones, and their style. See
   [Trails](#trails).
 - Entities: balls, obstacles and shadows. Hidden ones are still drawn in Add Mode and while
-  selecting a scene, and can be clicked while paused.
+  selecting a scene, and can still be clicked.
 - Clear Trails: forgets the paths so far
 - Textures of each kind of entity
 
@@ -43,17 +43,25 @@ Below the tabs, always visible:
 - Mode: running, adding, editing or selecting
 
 ## Entity Editor
-- `Add` turns on Add Mode, and the button next to it chooses what to add. Set it up below, and
-  place it by click on ViewPort.
-- While paused, click an entity to edit its parameters.
-- `Trail` shows the path of the ball you edit. See [Trails](#trails).
+- `+ Ball`, `+ Rectangle` and `+ Circle` start adding (Add Mode). Set the new entity up below,
+  and place it by click on ViewPort. Press the same button again or `Done adding` to stop.
+- Click an entity to edit it. If the simulation is running, that pauses it.
+- The values are in the groups Body, Motion and Look. See [Changing values](#changing-values).
+- `Trail` in Look shows the path of the ball you edit. See [Trails](#trails).
 
 # Force Manager (Top Center)
 
 ![View](./image/force_manager.png)
 
-- Allows to activate/deactivate forces
-- Allows to edit force parameters / calculations models
+- `ON` and `OFF` switch a force.
+- Click its name to see what it does and to change its values, also while it is off. It keeps
+  them when you switch it. Switching 2D/3D and loading a full scene reset them.
+
+# Changing values
+In the Entity Editor and the Force Manager, a value applies when you press `Enter` or leave
+its field. There is no Save button.
+- If you type something that isn't a number, the field turns red and the old value stays.
+- A value outside its limits is moved to the limit, and a message says so.
 
 # Energy Manager (Bottom Center)
 ![View](./image/energy_manager.png)
@@ -70,8 +78,8 @@ The path of every ball is always recorded, so a trail that you turn on late stil
 past. There is a limit, after which the oldest part is forgotten. See
 [Styles](./styles.md#trails) to change it.
 
-To choose balls, use the `Trail` button on a ball's card in the Inventory, or in the Entity
-Editor while you edit it:
+To choose balls, use the `Trail` button on a ball's card in the Inventory, or in the Look
+group of the Entity Editor while you edit it:
 - Turning one on while Trails is `OFF` switches to `CHOSEN`.
 - With `ALL`, these buttons are disabled. Your choice comes back with `CHOSEN`.
 - Cards don't have the button while you select a scene, because a click selects the card.
@@ -158,7 +166,7 @@ Numeric values are displayed with two decimal places, except in the status.
 | Input | Action |
 |-------|--------|
 | Left click (Add Mode ON) | Place the entity configured in the Entity Editor |
-| Left click (paused) | Select an entity and load it into the Entity Editor |
+| Left click | Open an entity in the Entity Editor. Pauses a running simulation |
 | Left click (selecting a scene) | Toggle the entity under the pointer |
 | Left drag (selecting a scene) | Draw a circle that adds the entities inside it |
 | `A` | Toggle Add Mode |
@@ -173,5 +181,4 @@ Numeric values are displayed with two decimal places, except in the status.
 | Right drag (3D) | Orbit the camera |
 | `Esc` | Close a scene dialog, leave scene selection, or leave Add Mode; otherwise quit |
 
-Shortcuts are ignored while a text field has keyboard focus. Pressing `Enter` in an
-Entity Editor field (edit mode) or a force parameter field saves the changes.
+Shortcuts are ignored while a text field has keyboard focus.

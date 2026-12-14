@@ -256,12 +256,14 @@ def check_trail_button_in_the_editor():
         _click(sim, sim.engine.get_ball_states().positions[0])
         editor = sim.control_section.entity_editor
         assert editor.mode == "edit"
-        editor.editor_input_fields["mass"].text = "7"
+        assert _editor_buttons(sim) == []
+        editor.group_buttons["Look"].dispatch("on_release")
+        editor.fields.fields["color"].inputs[0].text = "7"
         (button,) = _editor_buttons(sim)
         assert button.text == "Trail: OFF"
         button.dispatch("on_release")
         assert _editor_buttons(sim) == [button] and button.text == "Trail: ON"
-        assert editor.editor_input_fields["mass"].text == "7"
+        assert editor.fields.fields["color"].inputs[0].text == "7"
         assert _card_texts(sim) == [["Trail: ON"], ["Trail: OFF"]]
         _card_buttons(sim)[0][0].dispatch("on_release")
         assert button.text == "Trail: OFF"
@@ -274,6 +276,7 @@ def check_all_disables_the_trail_buttons():
     _card_buttons(sim)[0][0].dispatch("on_release")
     sim.pause()
     _click(sim, sim.engine.get_ball_states().positions[1])
+    sim.control_section.entity_editor.group_buttons["Look"].dispatch("on_release")
 
     def states():
         buttons = [*_card_buttons(sim)[0], *_card_buttons(sim)[1], *_editor_buttons(sim)]
@@ -404,8 +407,10 @@ def check_editing_a_color_changes_the_trail():
     sent = sim.viewport_section.renderer.trails.pieces_sent
     _click(sim, sim.engine.get_ball_states().positions[0])
     editor = sim.control_section.entity_editor
-    editor.editor_color_fields["color"].text = "[0, 0, 255]"
-    editor.save_button.dispatch("on_release")
+    editor.group_buttons["Look"].dispatch("on_release")
+    for box, text in zip(editor.fields.fields["color"].inputs, ["0", "0", "255"]):
+        box.text = text
+    editor.fields.commit()
     after = _drawn(sim)
     assert tuple(before.colors["a"]) == (255, 0, 0)
     assert tuple(after.colors["a"]) == (0, 0, 255)

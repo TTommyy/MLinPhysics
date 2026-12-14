@@ -47,6 +47,10 @@ class CentralGravityForce(Force):
     def get_name(cls) -> str:
         return "CentralGravity"
 
+    @classmethod
+    def get_description(cls) -> str:
+        return "Pulls every ball towards one point, like a planet or a star."
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         if dimensions not in SUPPORTED_DIMENSIONS:
             raise ValueError(f"Unsupported dimensions: {dimensions}")

@@ -14,6 +14,11 @@ class Force(ABC):
     def __init__(self, name: str):
         self.name = name
 
+    @classmethod
+    def get_description(cls) -> str:
+        """One sentence for the user about what this force does."""
+        return ""
+
     def set_dimensions(self, dimensions: int) -> None:
         """Called by the engine the force is added to, with its dimensions (2 or 3).
 

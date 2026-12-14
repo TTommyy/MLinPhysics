@@ -127,8 +127,7 @@ def check_locks_applied_and_released():
     locked = [
         control.scene_controls.dimension_button,
         control.speed_controls.pause_button,
-        control.placement_controls.add_mode_button,
-        control.placement_controls.object_type_button,
+        *control.placement_controls.type_buttons.values(),
         control.scene_controls.save_full_button,
         control.scene_controls.save_partial_button,
         control.scene_controls.load_button,

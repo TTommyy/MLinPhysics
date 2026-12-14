@@ -74,7 +74,7 @@ def check_hidden_ball_can_be_clicked():
     x, y = viewport.to_screen(np.array([2.0, 3.0]))
     sim.on_mouse_press(x, y, "left", [])
     assert sim.entity_selector.get_selected_entity() == "a"
-    assert sim.control_section.entity_editor.get_entity_object(np.array([2.0, 3.0]), entity_id="z") is not None
+    assert sim.control_section.entity_editor.entity_instance.id == "a"
 """
 
 

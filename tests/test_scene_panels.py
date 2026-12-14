@@ -80,9 +80,7 @@ def check_summary_counts_selection():
 def check_selection_survives_page_change():
     section, selection, _ = _inventory(_items(7))
     _card(section, "b0").dispatch("on_release")
-    section.go_to_page(1)
     assert selection.entity_ids == frozenset({"b0"})
-    section.go_to_page(0)
     assert "[x]" in _texts(_card(section, "b0"))
 
 
@@ -137,7 +135,6 @@ def check_inactive_force_row_is_disabled():
 def check_force_row_selects_all_explosions():
     one, two = ExplosionImpulseForce(center=(1.0, 1.0)), ExplosionImpulseForce(center=(2.0, 2.0))
     section, selection, _ = _forces(one, two)
-    section.go_to_page(2)
     section.selection_rows["Explosion"].dispatch("on_release")
     assert selection.force_count == 2
 
@@ -145,9 +142,10 @@ def check_force_row_selects_all_explosions():
 def check_force_parameter_editor_closed_on_entry():
     drag = DragForce()
     section, _, _ = _forces(drag, selecting=False)
-    section.set_force_for_editing(drag)
+    section.choose(DragForce)
+    assert section.edited_force is drag
     section.set_selection_mode(SceneSelection())
-    assert section.edited_force_instance is None
+    assert section.edited_force is None and section.fields is None
 
 
 def check_forces_to_save_panel_lists_selection():
@@ -160,23 +158,21 @@ def check_forces_to_save_panel_lists_selection():
     assert "None yet" not in text
 
 
-def check_force_rows_cross_pages():
+def check_several_forces_can_be_picked():
     section, selection, _ = _forces(DragForce(), VortexForce(center=(1.0, 1.0)))
     section.selection_rows[DRAG].dispatch("on_release")
-    section.go_to_page(1)
     section.selection_rows["Vortex"].dispatch("on_release")
-    section.go_to_page(0)
     assert "[x]" in section.selection_rows[DRAG].text
     assert selection.force_count == 2
 
 
 def check_toggle_and_edit_restored_on_exit():
     section, _, _ = _forces(DragForce())
-    assert section.force_checkboxes == {}
+    assert section.switches == {}
     section.set_selection_mode(None)
     assert section.selection_rows == {}
-    assert DRAG in section.force_checkboxes
-    assert DRAG in section.edit_buttons
+    assert DRAG in section.switches
+    assert DRAG in section.name_buttons
 """
 
 

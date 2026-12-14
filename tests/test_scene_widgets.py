@@ -16,6 +16,7 @@ EventLoop.ensure_window()
 sys.path.insert(0, "tests")
 from scene_fixtures import make_scene
 
+from physics_sim.entities import Ball, CircleObstacle
 from physics_sim.scene.codec import write_scene
 from physics_sim.ui.control_panel import (
     PlacementControls,
@@ -169,11 +170,11 @@ def check_set_scene_locked():
     speed.set_scene_locked(False)
     assert not speed.pause_button.disabled
     placement = PlacementControls()
+    placement.set_available_entity_types([Ball, CircleObstacle])
     placement.set_scene_locked(True)
-    assert placement.add_mode_button.disabled
-    assert placement.object_type_button.disabled
+    assert all(b.disabled for b in placement.type_buttons.values())
     placement.set_scene_locked(False)
-    assert not placement.add_mode_button.disabled
+    assert not any(b.disabled for b in placement.type_buttons.values())
 
 
 def check_load_rows_show_kind_tags():

@@ -97,6 +97,10 @@ class LinearGravityForce(Force):
     def get_name(cls) -> str:
         return "LinearGravityForce"
 
+    @classmethod
+    def get_description(cls) -> str:
+        return "Accelerates every ball in the same direction."
+
     def apply_force(
         self,
         positions: np.ndarray,

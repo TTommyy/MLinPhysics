@@ -93,7 +93,8 @@ class WindForce(Force):
 - Add it to `get_supported_forces()` in `physics_sim/forces/__init__.py` to have it in the app
   and in scene files.
 - For values that can be edited and saved, add `get_settable_parameters` and
-  `update_parameters`.
+  `update_parameters`. The Force Manager makes the fields from that.
+- `get_description` is one sentence for the Force Manager.
 - If a default depends on 2D or 3D, set it in `set_dimensions`, as `LinearGravityForce` does.
 - Constraints implement `apply_constraints` and return new positions instead.
 

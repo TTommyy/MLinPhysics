@@ -37,6 +37,10 @@ class ExplosionImpulseForce(Force):
         return "Explosion"
 
     @classmethod
+    def get_description(cls) -> str:
+        return "Pushes balls away from a point once, when it is turned on."
+
+    @classmethod
     def is_unique(cls) -> bool:
         return False
 

@@ -25,6 +25,10 @@ class PairwiseDistancePBDForce(Force):
         return "PairwiseDistancePBD"
 
     @classmethod
+    def get_description(cls) -> str:
+        return "Keeps balls that are near each other at the same distance."
+
+    @classmethod
     def is_unique(cls) -> bool:
         return True
 

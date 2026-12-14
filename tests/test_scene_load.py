@@ -41,9 +41,9 @@ def _ball(dims, entity_id, x):
     )
 
 
-def _file(kind, dims=2, bounds=None, names=("n1", "n2"), forces=(), sim_time=0.0, x=4.0, bvh=True, friction=True):
+def _file(kind, dims=2, bounds=None, names=("n1", "n2"), forces=(), sim_time=0.0, x=4.0, friction=True):
     engine = NumpyPhysicsEngine(
-        bounds=bounds or (12.0, 8.0, 6.0)[:dims], bvh=bvh, friction_enabled=friction
+        bounds=bounds or (12.0, 8.0, 6.0)[:dims], friction_enabled=friction
     )
     for i, name in enumerate(names):
         engine.add_entity(_ball(dims, name, x + i))
@@ -126,8 +126,7 @@ def check_full_load_switches_dimensions():
 
 def check_full_load_restores_engine_settings():
     sim = _sim()
-    _load(sim, _file("full", bvh=False, friction=False))
-    assert sim.engine._bvh_enabled is False
+    _load(sim, _file("full", friction=False))
     assert sim.engine.friction_enabled is False
 
 

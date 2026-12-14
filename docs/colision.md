@@ -4,15 +4,15 @@ The physics engine implements comprehensive collision detection and response for
 
 ---
 
-# Algorithm (Brute Force - Element Wise)
+# Algorithm (Bounding Volume Hierarchy)
 
-Collision detection uses a complete element-wise comparison approach optimized with vectorization.
+Each step builds a tree of bounding boxes (BVH) to find the pairs that might touch, then checks only those pairs exactly.
 
 ## Detection Strategy
 
 - **Boundary Collisions**: Check each ball against 4 viewport boundaries
-- **Ball-Ball Collisions**: Check all pairs (O(n²) complexity, optimized with upper triangle iteration)
-- **Ball-Obstacle Collisions**: Check each ball against circle and rectangle obstacles separately
+- **Ball-Ball Collisions**: Check the pairs whose bounding boxes overlap
+- **Ball-Obstacle Collisions**: Check overlapping ball-circle and ball-rectangle pairs separately
 
 ## Vectorization Optimization
 

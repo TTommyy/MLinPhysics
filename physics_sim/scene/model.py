@@ -52,7 +52,6 @@ class SceneData:
     bounds: tuple[float, ...]
     sim_time: float
     friction_enabled: bool
-    bvh_enabled: bool
     saved_at: str
     author: str
     order: list[str]

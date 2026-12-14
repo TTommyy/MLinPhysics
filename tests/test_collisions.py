@@ -16,15 +16,8 @@ Cases:
    The pairs start exactly touching (separation r1+r2), so the first
    integration step overlaps every pair. After one step EVERY pair must show:
    velocities swapped to (∓0.5, 0[,0]), separation exactly 1.0, lane
-   coordinate untouched. Checked for BOTH bvh=True and bvh=False engines,
-   which must produce identical states (bvh=True ≡ bvh=False).
-3. test_bvh_steps_faster_than_bruteforce_2d/_3d — the 50-pair world stepped
-   100 times inside narrow x bounds: the BVH engine must be faster than the
-   brute-force engine (measured on this machine: ~30x; brute force pays the
-   O(n^2) pair check every step even when no pair is colliding).
+   coordinate untouched.
 """
-
-import time
 
 import numpy as np
 
@@ -34,7 +27,6 @@ N_PAIRS = 50
 DT = 0.1
 RTOL = 1e-9
 ATOL = 1e-12
-TIMING_STEPS = 100
 LANE_SPACING = 2.0
 
 
@@ -62,7 +54,7 @@ def _make_ball(entity_id: str, position, velocity, radius: float = 0.5) -> Ball:
     )
 
 
-def _build_pair_world(dims: int, bvh_flag: bool) -> NumpyPhysicsEngine:
+def _build_pair_world(dims: int) -> NumpyPhysicsEngine:
     """The 50-pair head-on collision-course scenario in `dims` dimensions.
 
     Pair k lives on lane y = 1 + 2k: "a{k}" starts at x=1 moving +x at 0.5,
@@ -89,7 +81,7 @@ def _build_pair_world(dims: int, bvh_flag: bool) -> NumpyPhysicsEngine:
         def heading(vx: float):
             return (vx, 0.0, 0.0)
 
-    engine = NumpyPhysicsEngine(bounds=bounds, bvh=bvh_flag)
+    engine = NumpyPhysicsEngine(bounds=bounds)
     for k in range(N_PAIRS):
         engine.add_entity(_make_ball(f"a{k}", lane(1.0, k), heading(0.5)))
         engine.add_entity(_make_ball(f"b{k}", lane(2.0, k), heading(-0.5)))
@@ -142,7 +134,7 @@ def _assert_concrete_swap(engine: NumpyPhysicsEngine, dims: int) -> None:
 
 def test_single_pair_elastic_concrete_2d() -> None:
     """§5.6.2 concrete ball-ball case (centered) — passes against 2D today."""
-    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0), bvh=True)
+    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0))
     engine.add_entity(_make_ball("l", (5.0, 5.0), (1.0, 0.0), radius=1.0))
     engine.add_entity(_make_ball("r", (6.5, 5.0), (-1.0, 0.0), radius=1.0))
     engine.step(DT)
@@ -151,7 +143,7 @@ def test_single_pair_elastic_concrete_2d() -> None:
 
 def test_single_pair_elastic_concrete_3d() -> None:
     """Same case in 3D (center plane z=5) — red until the 3D engine lands."""
-    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0, 10.0), bvh=True)
+    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0, 10.0))
     engine.add_entity(_make_ball("l", (5.0, 5.0, 5.0), (1.0, 0.0, 0.0), radius=1.0))
     engine.add_entity(_make_ball("r", (6.5, 5.0, 5.0), (-1.0, 0.0, 0.0), radius=1.0))
     engine.step(DT)
@@ -159,93 +151,22 @@ def test_single_pair_elastic_concrete_3d() -> None:
 
 
 def test_fifty_head_on_pairs_all_collide_2d() -> None:
-    """All 50 collisions detected and resolved, identically via BVH and brute force."""
-    bvh_engine = _build_pair_world(dims=2, bvh_flag=True)
-    brute_engine = _build_pair_world(dims=2, bvh_flag=False)
-
-    bvh_engine.step(DT)
-    brute_engine.step(DT)
-
-    inv_bvh = _inventory(bvh_engine)
-    inv_brute = _inventory(brute_engine)
-    assert len(inv_bvh) == 2 * N_PAIRS, "every ball must still be alive"
-
+    """All 50 collisions are detected and resolved."""
+    engine = _build_pair_world(dims=2)
+    engine.step(DT)
+    inventory = _inventory(engine)
+    assert len(inventory) == 2 * N_PAIRS, "every ball must still be alive"
     for k in range(N_PAIRS):
         lane_y = 1.0 + LANE_SPACING * k
-        # (a) every pair collided and resolved — on the BVH engine...
-        _assert_pair_resolved(inv_bvh[f"a{k}"], inv_bvh[f"b{k}"], lane_y, dims=2)
-        # ...and on the brute-force engine.
-        _assert_pair_resolved(inv_brute[f"a{k}"], inv_brute[f"b{k}"], lane_y, dims=2)
-        # (b) both algorithms land in the same state (bvh=True ≡ bvh=False).
-        for pid in (f"a{k}", f"b{k}"):
-            np.testing.assert_allclose(
-                inv_bvh[pid]["position"], inv_brute[pid]["position"], rtol=0, atol=1e-12
-            )
-            np.testing.assert_allclose(
-                inv_bvh[pid]["velocity"], inv_brute[pid]["velocity"], rtol=0, atol=1e-12
-            )
+        _assert_pair_resolved(inventory[f"a{k}"], inventory[f"b{k}"], lane_y, dims=2)
 
 
 def test_fifty_head_on_pairs_all_collide_3d() -> None:
-    """3D twin of the 50-pair scenario (lane plane z=5) — red until 3D lands."""
-    bvh_engine = _build_pair_world(dims=3, bvh_flag=True)
-    brute_engine = _build_pair_world(dims=3, bvh_flag=False)
-
-    bvh_engine.step(DT)
-    brute_engine.step(DT)
-
-    inv_bvh = _inventory(bvh_engine)
-    inv_brute = _inventory(brute_engine)
-    assert len(inv_bvh) == 2 * N_PAIRS, "every ball must still be alive"
-
+    """3D twin of the 50-pair scenario (lane plane z=5)."""
+    engine = _build_pair_world(dims=3)
+    engine.step(DT)
+    inventory = _inventory(engine)
+    assert len(inventory) == 2 * N_PAIRS, "every ball must still be alive"
     for k in range(N_PAIRS):
         lane_y = 1.0 + LANE_SPACING * k
-        _assert_pair_resolved(inv_bvh[f"a{k}"], inv_bvh[f"b{k}"], lane_y, dims=3)
-        _assert_pair_resolved(inv_brute[f"a{k}"], inv_brute[f"b{k}"], lane_y, dims=3)
-        for pid in (f"a{k}", f"b{k}"):
-            np.testing.assert_allclose(
-                inv_bvh[pid]["position"], inv_brute[pid]["position"], rtol=0, atol=1e-12
-            )
-            np.testing.assert_allclose(
-                inv_bvh[pid]["velocity"], inv_brute[pid]["velocity"], rtol=0, atol=1e-12
-            )
-
-
-def test_bvh_steps_faster_than_bruteforce_2d() -> None:
-    """The BVH engine must out-step the brute-force engine on the 50-pair world."""
-
-    def timed(bvh_flag: bool) -> float:
-        engine = _build_pair_world(dims=2, bvh_flag=bvh_flag)
-        engine.step(DT)  # warm-up (first-touch numba compile)
-        start = time.perf_counter()
-        for _ in range(TIMING_STEPS):
-            engine.step(DT)
-        return time.perf_counter() - start
-
-    t_bvh = timed(True)
-    t_brute = timed(False)
-
-    assert t_bvh < t_brute, (
-        f"BVH broadphase should outperform brute force: "
-        f"bvh={t_bvh * 1e3:.1f}ms vs brute={t_brute * 1e3:.1f}ms"
-    )
-
-
-def test_bvh_steps_faster_than_bruteforce_3d() -> None:
-    """3D twin of the timing test — red until the 3D engine lands."""
-
-    def timed(bvh_flag: bool) -> float:
-        engine = _build_pair_world(dims=3, bvh_flag=bvh_flag)
-        engine.step(DT)  # warm-up (first-touch numba compile)
-        start = time.perf_counter()
-        for _ in range(TIMING_STEPS):
-            engine.step(DT)
-        return time.perf_counter() - start
-
-    t_bvh = timed(True)
-    t_brute = timed(False)
-
-    assert t_bvh < t_brute, (
-        f"3D BVH broadphase should outperform brute force: "
-        f"bvh={t_bvh * 1e3:.1f}ms vs brute={t_brute * 1e3:.1f}ms"
-    )
+        _assert_pair_resolved(inventory[f"a{k}"], inventory[f"b{k}"], lane_y, dims=3)

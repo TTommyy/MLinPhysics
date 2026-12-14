@@ -30,7 +30,6 @@ def make_scene(dims: int, kind: str = "full") -> SceneData:
         bounds=(20.0, 9.5, 7.5)[:dims],
         sim_time=12.25,
         friction_enabled=False,
-        bvh_enabled=True,
         saved_at="2026-04-11T12:28:00+02:00",
         author="John Doe",
         order=["ball0002", "rect0001", "ball0001", "circ0001"],

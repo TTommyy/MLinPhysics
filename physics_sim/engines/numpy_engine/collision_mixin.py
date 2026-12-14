@@ -36,8 +36,6 @@ class CollisionMixinAttr(Protocol):
     _enable_rotation: np.ndarray
     _angular_velocities: np.ndarray
 
-    def _build_non_bvh_pairs(self) -> dict[str, np.ndarray]: ...
-
 
 class CollisionMixin(CollisionMixinAttr):
     def _resolve_with_pairs(self, pairs_by_type: dict[str, np.ndarray]) -> None:
@@ -427,25 +425,3 @@ class CollisionMixin(CollisionMixinAttr):
             v_n_sel=v_n[move_mask],
             overlap_sel=overlaps[move_mask],
         )
-
-    def _handle_ball_ball_collisions_vectorized(self) -> None:
-        pairs = self._build_non_bvh_pairs()["ball_ball"]
-        if pairs.size:
-            self._resolve_ball_ball_pairs(pairs)
-
-    def _handle_ball_obstacle_collisions_vectorized(self) -> None:
-        pairs = self._build_non_bvh_pairs()
-        if pairs["ball_rect"].size:
-            self._resolve_ball_rectangle_pairs(pairs["ball_rect"])
-        if pairs["ball_circle"].size:
-            self._resolve_ball_circle_pairs(pairs["ball_circle"])
-
-    def _handle_ball_circle_obstacle_collisions_vectorized(self) -> None:
-        pairs = self._build_non_bvh_pairs()["ball_circle"]
-        if pairs.size:
-            self._resolve_ball_circle_pairs(pairs)
-
-    def _handle_ball_rectangle_obstacle_collisions_vectorized(self) -> None:
-        pairs = self._build_non_bvh_pairs()["ball_rect"]
-        if pairs.size:
-            self._resolve_ball_rectangle_pairs(pairs)

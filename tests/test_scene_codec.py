@@ -32,7 +32,6 @@ def _assert_scenes_equal(a: SceneData, b: SceneData) -> None:
     assert a.bounds == b.bounds
     assert a.sim_time == b.sim_time
     assert a.friction_enabled == b.friction_enabled
-    assert a.bvh_enabled == b.bvh_enabled
     assert a.saved_at == b.saved_at
     assert a.author == b.author
     assert a.order == b.order
@@ -82,6 +81,18 @@ def test_file_keys_match_format(tmp_path):
         assert int(data["meta/format_version"]) == FORMAT_VERSION
 
 
+def test_file_with_old_bvh_setting_still_loads(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    write_scene(path, scene)
+    with np.load(path, allow_pickle=False) as data:
+        arrays = {key: data[key] for key in data.files}
+    assert "meta/bvh_enabled" not in arrays
+    with open(path, "wb") as handle:
+        np.savez_compressed(handle, **arrays, **{"meta/bvh_enabled": np.array(False)})
+    _assert_scenes_equal(scene, read_scene(path))
+
+
 def test_written_path_is_exact(tmp_path):
     path = tmp_path / "a.pscene"
     write_scene(path, make_scene(2))
@@ -96,7 +107,6 @@ def _empty_scene(dims=2, kind="full") -> SceneData:
         bounds=(20.0, 9.0, 8.0)[:dims],
         sim_time=0.0,
         friction_enabled=True,
-        bvh_enabled=True,
         saved_at="2026-04-11T12:28:00+02:00",
         author="",
         order=[],

@@ -38,18 +38,11 @@ class NumpyPhysicsEngine(
     def __init__(
         self,
         bounds: tuple[float, ...],
-        bvh: bool = True,
         friction_enabled: bool = True,
     ):
-        PhysicsEngine.__init__(
-            self, bounds, friction_enabled=friction_enabled, bhv=bvh
-        )
+        PhysicsEngine.__init__(self, bounds, friction_enabled=friction_enabled)
         StorageMixin.__init__(self)
         self._paused: bool = False
-        self._bvh_enabled: bool = bool(bvh)
-        self._handle_collisions = (
-            self._handle_collisions_bvh if bvh else self._handle_collisions_vectorized
-        )
 
     def add_force(self, force) -> None:
         if (
@@ -91,15 +84,7 @@ class NumpyPhysicsEngine(
         self._apply_constraints(dt_val, dyn, n)
 
         self._handle_boundary_collisions_vectorized()
-        self._handle_collisions()
-
-    def _handle_collisions_bvh(self) -> None:
-        pairs = self._build_bvh_and_pairs()
-        self._resolve_with_pairs(pairs)
-
-    def _handle_collisions_vectorized(self) -> None:
-        pairs = self._build_non_bvh_pairs()
-        self._resolve_with_pairs(pairs)
+        self._resolve_with_pairs(self._build_bvh_and_pairs())
 
     def get_forces_render_data(self, sample_points: np.ndarray) -> dict[str, Any]:
         d = self._dimensions

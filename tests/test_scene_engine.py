@@ -82,7 +82,7 @@ def _reload(engine, tmp_path, **export):
     write_scene(path, engine.export_scene(**export))
     scene = read_scene(path)
     fresh = NumpyPhysicsEngine(
-        bounds=scene.bounds, bvh=scene.bvh_enabled, friction_enabled=scene.friction_enabled
+        bounds=scene.bounds, friction_enabled=scene.friction_enabled
     )
     fresh.import_scene(scene, "replace")
     return fresh
@@ -144,19 +144,13 @@ def _state(engine):
     }
 
 
-@pytest.mark.parametrize("bvh", [True, False])
 @pytest.mark.parametrize("dims", DIMS)
-def test_loaded_copy_steps_identically(tmp_path, dims, bvh):
+def test_loaded_copy_steps_identically(tmp_path, dims):
     engine = _busy_world(dims)
     engine = _reload(engine, tmp_path)  # exercise a real file
-    if not bvh:
-        scene = engine.export_scene()
-        engine = NumpyPhysicsEngine(bounds=scene.bounds, bvh=False)
-        engine.import_scene(scene, "replace")
     for _ in range(30):
         engine.step(DT)
     copy = _reload(engine, tmp_path)
-    assert copy._bvh_enabled == bvh
     for _ in range(60):
         engine.step(DT)
         copy.step(DT)
@@ -221,10 +215,9 @@ def test_empty_engine_exports_empty_scene(tmp_path):
 
 @pytest.mark.parametrize("dims", DIMS)
 def test_export_records_engine_settings(dims):
-    engine = NumpyPhysicsEngine(bounds=_bounds(dims), bvh=False, friction_enabled=False)
+    engine = NumpyPhysicsEngine(bounds=_bounds(dims), friction_enabled=False)
     scene = engine.export_scene(sim_time=3.5)
     assert scene.sim_time == 3.5
-    assert scene.bvh_enabled is False
     assert scene.friction_enabled is False
     assert scene.dimensions == dims
     assert scene.bounds == _bounds(dims)

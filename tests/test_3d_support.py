@@ -24,6 +24,7 @@ from physics_sim import (
     VortexForce,
     WireConstraintPBDForce,
 )
+from physics_sim.engines.numpy_engine import broadphase_mixin
 
 
 # ==============================================================================
@@ -790,19 +791,25 @@ def test_force_dimension_mismatch_raises_at_step_and_render_data():
 
 
 # ==============================================================================
-# 8. BVH vs Non-BVH Exact State Equivalence (2D and 3D)
+# 8. BVH vs Brute-Force Pairs Exact State Equivalence (2D and 3D)
 # ==============================================================================
 
 
+def _every_pair(tree) -> np.ndarray:
+    """Brute-force stand-in for the BVH traversal: pair every collider with every other."""
+    n_leaves = int(np.sum(tree.leaf_index >= 0))
+    return np.column_stack(np.triu_indices(n_leaves, k=1)).astype(np.int32)
+
+
 @pytest.mark.parametrize("dims", [2, 3])
-def test_bvh_and_non_bvh_produce_identical_state(dims: int):
+def test_bvh_and_brute_force_produce_identical_state(dims: int, monkeypatch):
     rng = np.random.default_rng(12345 + dims)
     bounds = (12.0, 10.0) if dims == 2 else (12.0, 10.0, 9.0)
 
-    eng_bvh = NumpyPhysicsEngine(bounds=bounds, bvh=True)
-    eng_vec = NumpyPhysicsEngine(bounds=bounds, bvh=False)
+    eng_bvh = NumpyPhysicsEngine(bounds=bounds)
+    eng_brute = NumpyPhysicsEngine(bounds=bounds)
 
-    for eng in (eng_bvh, eng_vec):
+    for eng in (eng_bvh, eng_brute):
         eng.add_force(LinearGravityForce())
         eng.add_force(DragForce(linear=False))
         eng.add_force(VortexForce(center=np.array(bounds) * 0.5, strength=4.0))
@@ -810,7 +817,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
     # Add boxes and static spheres
     for idx in range(3):
         pos = np.array([3.0 + idx * 3.0, 4.0] + ([4.0] if dims == 3 else []))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 RectangleObstacle(
                     position=pos.copy(),
@@ -823,7 +830,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
             )
     for idx in range(2):
         pos = np.array([4.5 + idx * 3.0, 7.0] + ([6.0] if dims == 3 else []))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 CircleObstacle(
                     position=pos.copy(),
@@ -839,7 +846,7 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
         vel = rng.uniform(-6.0, 6.0, size=(dims,))
         rot = bool(idx % 2 == 0)
         omega = float(rng.uniform(-5, 5)) if dims == 2 else rng.uniform(-5, 5, size=(3,))
-        for eng in (eng_bvh, eng_vec):
+        for eng in (eng_bvh, eng_brute):
             eng.add_entity(
                 Ball(
                     position=pos.copy(),
@@ -857,18 +864,20 @@ def test_bvh_and_non_bvh_produce_identical_state(dims: int):
     dt = 1.0 / 60.0
     for _ in range(120):
         eng_bvh.step(dt)
-        eng_vec.step(dt)
+    monkeypatch.setattr(broadphase_mixin, "enumerate_overlapping_pairs", _every_pair)
+    for _ in range(120):
+        eng_brute.step(dt)
 
     n = eng_bvh._n_entities
-    assert np.allclose(eng_bvh._positions[:n], eng_vec._positions[:n], atol=1e-12, rtol=1e-12)
-    assert np.allclose(eng_bvh._velocities[:n], eng_vec._velocities[:n], atol=1e-12, rtol=1e-12)
+    assert np.allclose(eng_bvh._positions[:n], eng_brute._positions[:n], atol=1e-12, rtol=1e-12)
+    assert np.allclose(eng_bvh._velocities[:n], eng_brute._velocities[:n], atol=1e-12, rtol=1e-12)
     assert np.allclose(
-        eng_bvh._angular_velocities[:n], eng_vec._angular_velocities[:n], atol=1e-12, rtol=1e-12
+        eng_bvh._angular_velocities[:n], eng_brute._angular_velocities[:n], atol=1e-12, rtol=1e-12
     )
     assert np.allclose(
-        eng_bvh._orientations[:n], eng_vec._orientations[:n], atol=1e-12, rtol=1e-12
+        eng_bvh._orientations[:n], eng_brute._orientations[:n], atol=1e-12, rtol=1e-12
     )
-    assert eng_bvh.get_render_data() == eng_vec.get_render_data()
+    assert eng_bvh.get_render_data() == eng_brute.get_render_data()
 
 
 # ==============================================================================

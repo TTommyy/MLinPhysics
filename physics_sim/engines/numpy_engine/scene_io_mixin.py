@@ -40,7 +40,6 @@ class SceneIOMixin:
             bounds=tuple(float(b) for b in self.bounds),
             sim_time=float(sim_time),
             friction_enabled=bool(self.friction_enabled),
-            bvh_enabled=bool(self._bvh_enabled),
             saved_at=datetime.now().astimezone().isoformat(timespec="seconds"),
             author=author.strip(),
             order=[self._entity_ids[i] for i in indices],

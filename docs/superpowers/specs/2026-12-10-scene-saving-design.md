@@ -108,7 +108,7 @@ Extension `.pscene`. The file is a compressed `.npz`, written with
 | `meta/dimensions` | 2 or 3 |
 | `meta/bounds` | `float64` array |
 | `meta/sim_time` | `float64` |
-| `meta/friction_enabled`, `meta/bvh_enabled` | bool |
+| `meta/friction_enabled` | bool |
 | `entities/order` | ids in engine order, across all types |
 | `entities/ball/<column>` | id, position, velocity, radius, mass, restitution, drag, friction, rotation enabled, angular velocity, orientation, color |
 | `entities/rect/<column>` | id, position, width, height, depth (3D only), friction, color |
@@ -170,7 +170,7 @@ Follows the existing mixin pattern and is the only scene code touching engine ar
   defaults. The renderer letterboxes as it already does.
 - `self._config.sim_width/height/depth` must be updated too, so a later 2D/3D toggle
   doesn't revert to other bounds.
-- Restores friction and BVH settings and simulation time.
+- Restores the friction setting and simulation time.
 - Clears energy history and any selection.
 
 **Partial (merge)**

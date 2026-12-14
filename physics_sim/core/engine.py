@@ -15,7 +15,6 @@ class PhysicsEngine(ABC):
         self,
         bounds: tuple[float, ...],
         friction_enabled: bool = True,
-        bhv: bool = True,
     ):
         validated_bounds = validate_bounds(bounds)
         self.bounds: tuple[float, ...] = validated_bounds

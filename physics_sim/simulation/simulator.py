@@ -240,7 +240,6 @@ class Simulator(App):
 
         was_paused = self.engine.is_paused()
         friction_enabled = getattr(self.engine, "friction_enabled", True)
-        bvh_enabled = getattr(self.engine, "_bvh_enabled", True)
 
         # Clear existing engine state so any held references are emptied as well
         self.engine.clear()
@@ -257,7 +256,6 @@ class Simulator(App):
 
         new_engine = NumpyPhysicsEngine(
             bounds=bounds,
-            bvh=bvh_enabled,
             friction_enabled=friction_enabled,
         )
         if was_paused:
@@ -297,7 +295,6 @@ class Simulator(App):
         """Replace the whole simulation. Raises before changing anything if invalid."""
         new_engine = NumpyPhysicsEngine(
             bounds=scene.bounds,
-            bvh=scene.bvh_enabled,
             friction_enabled=scene.friction_enabled,
         )
         new_engine.import_scene(scene, "replace")

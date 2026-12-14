@@ -204,52 +204,6 @@ class BroadphaseMixin(BroadphaseMixinAttrs):
             "ball_circle": ball_circle,
         }
 
-    def _build_non_bvh_pairs(self) -> dict[str, np.ndarray]:
-        n = self._n_entities
-        if n == 0:
-            return {
-                "ball_ball": np.empty((0, 2), dtype=np.int32),
-                "ball_rect": np.empty((0, 2), dtype=np.int32),
-                "ball_circle": np.empty((0, 2), dtype=np.int32),
-            }
-
-        et = self._entity_types[:n]
-        dyn = self._dynamic_mask[:n]
-
-        all_balls = np.where(et == EntityType.BALL)[0].astype(np.int32)
-        dyn_balls = np.where((et == EntityType.BALL) & dyn)[0].astype(np.int32)
-        rects = np.where(et == EntityType.RECTANGLE_OBSTACLE)[0].astype(np.int32)
-        circles = np.where(et == EntityType.CIRCLE_OBSTACLE)[0].astype(np.int32)
-
-        if len(all_balls) >= 2:
-            ii, jj = np.triu_indices(len(all_balls), k=1)
-            ba = all_balls[ii]
-            bb = all_balls[jj]
-            active = dyn[ba] | dyn[bb]
-            ball_ball = np.stack([ba[active], bb[active]], axis=1).astype(np.int32)
-        else:
-            ball_ball = np.empty((0, 2), dtype=np.int32)
-
-        if len(dyn_balls) > 0 and len(rects) > 0:
-            bi = np.repeat(dyn_balls, len(rects))
-            ri = np.tile(rects, len(dyn_balls))
-            ball_rect = np.stack([bi, ri], axis=1).astype(np.int32)
-        else:
-            ball_rect = np.empty((0, 2), dtype=np.int32)
-
-        if len(dyn_balls) > 0 and len(circles) > 0:
-            bi = np.repeat(dyn_balls, len(circles))
-            ci = np.tile(circles, len(dyn_balls))
-            ball_circle = np.stack([bi, ci], axis=1).astype(np.int32)
-        else:
-            ball_circle = np.empty((0, 2), dtype=np.int32)
-
-        return {
-            "ball_ball": ball_ball,
-            "ball_rect": ball_rect,
-            "ball_circle": ball_circle,
-        }
-
 
 @njit(cache=True, fastmath=True)
 def _compute_spherical_aabbs(

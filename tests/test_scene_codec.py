@@ -6,9 +6,9 @@ import sys
 
 import numpy as np
 import pytest
-from scene_fixtures import make_scene
+from scene_fixtures import make_scene, make_trails
 
-from physics_sim.core import ForceRecord, SceneData
+from physics_sim.core import ForceRecord, SavedTrails, SceneData
 from physics_sim.scene import codec
 from physics_sim.scene.codec import (
     ensure_scene_extension,
@@ -39,6 +39,18 @@ def _assert_scenes_equal(a: SceneData, b: SceneData) -> None:
             if values.dtype.kind != "U":
                 assert values.dtype == other.dtype, (group, name)
     assert a.forces == b.forces
+    assert (a.trails is None) == (b.trails is None)
+    if a.trails is not None:
+        _assert_trails_equal(a.trails, b.trails)
+
+
+def _assert_trails_equal(a: SavedTrails, b: SavedTrails) -> None:
+    assert (a.chosen, a.mode) == (b.chosen, b.mode)
+    assert len(a.blocks) == len(b.blocks)
+    for block, other in zip(a.blocks, b.blocks):
+        assert (block.steps_ago, block.ids) == (other.steps_ago, other.ids)
+        assert other.positions.dtype == np.float32
+        assert np.array_equal(block.positions, other.positions)
 
 
 @pytest.mark.parametrize("kind", ["full", "partial"])
@@ -48,6 +60,41 @@ def test_round_trip_is_exact(tmp_path, dims, kind):
     path = tmp_path / "a.pscene"
     write_scene(path, scene)
     _assert_scenes_equal(scene, read_scene(path))
+
+
+@pytest.mark.parametrize("kind", ["full", "partial"])
+@pytest.mark.parametrize("dims", DIMS)
+def test_round_trip_with_trails_is_exact(tmp_path, dims, kind):
+    scene = make_scene(dims, kind)
+    scene.trails = make_trails(dims, kind)
+    path = tmp_path / "a.pscene"
+    write_scene(path, scene)
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def test_trails_without_blocks_round_trip(tmp_path):
+    scene = make_scene(2)
+    scene.trails = SavedTrails(chosen=[], blocks=[], mode="off")
+    path = tmp_path / "a.pscene"
+    write_scene(path, scene)
+    _assert_scenes_equal(scene, read_scene(path))
+
+
+def _trail_keys(path):
+    with np.load(path, allow_pickle=False) as data:
+        return {key for key in data.files if key.startswith("trails")}
+
+
+def test_trail_keys_match_format(tmp_path):
+    path = tmp_path / "a.pscene"
+    blocks = {f"trails/{i}/{name}" for i in (0, 1) for name in ("steps_ago", "ids", "positions")}
+    for kind, mode in (("full", {"trails/mode"}), ("partial", set())):
+        scene = make_scene(2, kind)
+        scene.trails = make_trails(2, kind)
+        write_scene(path, scene)
+        assert _trail_keys(path) == {"trails/count", "trails/chosen"} | mode | blocks
+    write_scene(path, make_scene(2))
+    assert _trail_keys(path) == set()
 
 
 def test_full_precision_floats_survive(tmp_path):
@@ -235,6 +282,100 @@ def test_bad_files_raise_scene_file_error(tmp_path, mutation):
     _rewrite(path, MUTATIONS[mutation])
     with pytest.raises(SceneFileError):
         read_scene(path)
+
+
+def _trail_positions(change):
+    def mutate(arrays):
+        arrays["trails/0/positions"] = change(arrays["trails/0/positions"])
+
+    return mutate
+
+
+def _with_value(value):
+    def change(positions):
+        positions[1, 0, 1] = value
+        return positions
+
+    return change
+
+
+def _negative_count_without_blocks(arrays):
+    for key in [key for key in arrays if key.startswith(("trails/0/", "trails/1/"))]:
+        del arrays[key]
+    arrays["trails/count"] = np.array(-1)
+
+
+# Each one is applied to a scene with the trails of ``make_trails``
+TRAIL_MUTATIONS = {
+    "missing_count": _drop("trails/count"),
+    "missing_chosen": _drop("trails/chosen"),
+    "missing_steps_ago": _drop("trails/0/steps_ago"),
+    "missing_ids": _drop("trails/0/ids"),
+    "missing_positions": _drop("trails/1/positions"),
+    "unknown_key": _set("trails/extra", np.array(1)),
+    "unknown_block_key": _set("trails/0/extra", np.array(1)),
+    "block_beyond_count": _set("trails/count", np.array(1)),
+    "count_too_high": _set("trails/count", np.array(3)),
+    "huge_count": _set("trails/count", np.array(2**62)),
+    "negative_count": _set("trails/count", np.array(-1)),
+    "negative_count_without_blocks": _negative_count_without_blocks,
+    "float_count": _set("trails/count", np.array(2.0)),
+    "list_count": _set("trails/count", np.array([2])),
+    "numeric_chosen": _set("trails/chosen", np.array([1, 2])),
+    "scalar_chosen": _set("trails/chosen", np.array("ball0001")),
+    "numeric_mode": _set("trails/mode", np.array(1)),
+    "float_steps_ago": _set("trails/0/steps_ago", np.array(7.0)),
+    "list_steps_ago": _set("trails/0/steps_ago", np.array([7])),
+    "numeric_block_ids": _set("trails/0/ids", np.array([1, 2])),
+    "scalar_block_ids": _set("trails/1/ids", np.array("ball0001")),
+    "double_positions": _trail_positions(lambda p: p.astype(np.float64)),
+    "one_row": _trail_positions(lambda p: p[:1]),
+    "fewer_balls_than_ids": _trail_positions(lambda p: p[:, :1]),
+    "other_dimensions": _trail_positions(lambda p: np.concatenate([p, p[..., :1]], axis=2)),
+    "flat_positions": _trail_positions(lambda p: p[..., 0]),
+    "nan_position": _trail_positions(_with_value(np.nan)),
+    "infinite_position": _trail_positions(_with_value(np.inf)),
+    "repeated_id": _set("trails/0/ids", np.array(["ball0001", "ball0001"])),
+    "unknown_ball": _set("trails/0/ids", np.array(["ball0001", "ball0003"])),
+    "trail_of_an_obstacle": _set("trails/0/ids", np.array(["ball0001", "rect0001"])),
+    "unknown_chosen": _set("trails/chosen", np.array(["ball0003"])),
+    "chosen_obstacle": _set("trails/chosen", np.array(["ball0001", "circ0001"])),
+    "ends_after_the_save": _set("trails/0/steps_ago", np.array(3)),
+    "unknown_mode": _set("trails/mode", np.array("some")),
+    "missing_mode": _drop("trails/mode"),
+}
+
+
+def _write_with_trails(path, kind="full"):
+    scene = make_scene(2, kind)
+    scene.trails = make_trails(2, kind)
+    write_scene(path, scene)
+
+
+@pytest.mark.parametrize("mutation", sorted(TRAIL_MUTATIONS))
+def test_bad_trails_raise_scene_file_error(tmp_path, mutation):
+    path = tmp_path / "a.pscene"
+    _write_with_trails(path)
+    _rewrite(path, lambda arrays: None)
+    assert read_scene(path).trails is not None
+    _rewrite(path, TRAIL_MUTATIONS[mutation])
+    with pytest.raises(SceneFileError):
+        read_scene(path)
+
+
+def test_partial_scene_with_a_trails_mode_raises(tmp_path):
+    path = tmp_path / "a.pscene"
+    _write_with_trails(path, "partial")
+    _rewrite(path, _set("trails/mode", np.array("all")))
+    with pytest.raises(SceneFileError):
+        read_scene(path)
+
+
+def test_trail_that_ends_at_the_save_is_valid(tmp_path):
+    path = tmp_path / "a.pscene"
+    _write_with_trails(path)
+    _rewrite(path, _set("trails/0/steps_ago", np.array(4)))
+    assert read_scene(path).trails.blocks[0].steps_ago == 4
 
 
 def test_not_a_zip_raises(tmp_path):

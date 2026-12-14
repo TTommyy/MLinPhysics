@@ -10,7 +10,7 @@ import numpy as np
 class TrailBlock:
     """Positions of the same balls over some steps. Only rows of one block are connected."""
 
-    key: int  # unique, and larger for blocks made later
+    key: int  # unique and in the order of blocks(), and only changes with the revision
     first_step: int  # step of the first row
     ids: list[str]  # "" for a ball whose trail was forgotten
     positions: np.ndarray  # (rows, balls, dimensions), float32, only the recorded rows

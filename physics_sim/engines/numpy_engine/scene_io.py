@@ -154,13 +154,16 @@ class SceneIO:
         forces = [force_from_record(r, store.dimensions) for r in scene.forces]
 
         kept = [e for e in entities if self._is_in_bounds(e.position)]
-        report.skipped_out_of_bounds = len(entities) - len(kept)
+        report.skipped_ids = [e.id for e in entities if not self._is_in_bounds(e.position)]
+        report.skipped_out_of_bounds = len(report.skipped_ids)
         taken = set(store.ids[: store.count]) | {e.id for e in kept}
         used: set[str] = set()
         for entity in kept:
             if store.row_of(entity.id) is not None or entity.id in used:
-                entity.id = _new_entity_id(taken)
-                taken.add(entity.id)
+                new_id = _new_entity_id(taken)
+                report.new_ids[entity.id] = new_id
+                entity.id = new_id
+                taken.add(new_id)
                 report.ids_reassigned += 1
             used.add(entity.id)
 

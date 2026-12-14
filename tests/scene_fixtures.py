@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from physics_sim.core import ForceRecord, SceneData
+from physics_sim.core import ForceRecord, SavedTrailBlock, SavedTrails, SceneData
 
 
 def make_scene(dims: int, kind: str = "full") -> SceneData:
@@ -82,4 +82,19 @@ def make_scene(dims: int, kind: str = "full") -> SceneData:
                 state={"time": 0.5},
             ),
         ],
+    )
+
+
+def make_trails(dims: int, kind: str = "full") -> SavedTrails:
+    """Both balls of ``make_scene`` for 4 steps, then one of them for 2 until the save."""
+    rng = np.random.default_rng(5)
+    return SavedTrails(
+        chosen=["ball0001"],
+        blocks=[
+            SavedTrailBlock(
+                7, ["ball0002", "ball0001"], rng.random((5, 2, dims), dtype=np.float32)
+            ),
+            SavedTrailBlock(2, ["ball0001"], rng.random((3, 1, dims), dtype=np.float32)),
+        ],
+        mode="chosen" if kind == "full" else None,
     )

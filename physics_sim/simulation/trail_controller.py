@@ -1,6 +1,9 @@
 """Connects recorded trails to the panels and the renderer."""
 
-from physics_sim.core import ShownTrails
+from collections.abc import Iterable
+
+from physics_sim.core import SavedTrails, ShownTrails
+from physics_sim.scene.model import KIND_FULL
 from physics_sim.scene.trail_choice import TRAILS_OFF, TrailChoice
 from physics_sim.simulation.trail_recorder import TrailRecorder
 from physics_sim.view_styles import TRAIL_STYLES
@@ -53,6 +56,31 @@ class TrailController:
         """Start again for other entities. The mode and the style stay."""
         self.clear()
         self.choice.chosen.clear()
+        self._show_choice()
+
+    # ------------------------------------------------------------------ scene files
+    def save(self, ids: Iterable[str], kind: str) -> SavedTrails:
+        """The trails of these balls, and which of them are chosen."""
+        ids = set(ids)
+        return SavedTrails(
+            chosen=sorted(self.choice.chosen & ids),
+            blocks=self.recorder.saved_blocks(ids),
+            mode=self.choice.mode if kind == KIND_FULL else None,
+        )
+
+    def restore(self, saved: SavedTrails | None, ids: dict[str, str], replace: bool) -> None:
+        """Add saved trails, or replace the current ones.
+
+        ``ids`` maps saved ids to current ones, and others are left out.
+        """
+        if replace:
+            self.clear()
+            self.choice.chosen.clear()
+        if saved is not None:
+            self.recorder.load(saved.blocks, ids)
+            self.choice.chosen.update(ids[i] for i in saved.chosen if i in ids)
+            if replace and saved.mode is not None:
+                self.choice.mode = saved.mode
         self._show_choice()
 
     # ------------------------------------------------------------------ input

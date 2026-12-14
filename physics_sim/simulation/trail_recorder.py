@@ -1,8 +1,11 @@
 """Records the position of every ball after every step."""
 
+from collections.abc import Iterable
+from dataclasses import replace
+
 import numpy as np
 
-from physics_sim.core import BallStates, TrailBlock, TrailHistory
+from physics_sim.core import BallStates, SavedTrailBlock, TrailBlock, TrailHistory
 
 BLOCK_STEPS = 256
 
@@ -65,6 +68,55 @@ class TrailRecorder(TrailHistory):
         held = sum(block.positions.nbytes for block in self._finished)
         return held + (self._current.positions.nbytes if self._current else 0)
 
+    # ------------------------------------------------------------------ scene files
+    def saved_blocks(self, ids: Iterable[str]) -> list[SavedTrailBlock]:
+        """What was recorded of these balls, without blocks that have none of them."""
+        wanted = set(ids)
+        saved = []
+        for block in self.blocks():
+            columns = [i for i, ball_id in enumerate(block.ids) if ball_id in wanted]
+            if columns:
+                saved.append(
+                    SavedTrailBlock(
+                        self._step - block.first_step,
+                        [block.ids[i] for i in columns],
+                        block.positions[:, columns],
+                    )
+                )
+        return saved
+
+    def saved_size(self, ids: Iterable[str]) -> int:
+        """Bytes of the positions in ``saved_blocks``."""
+        wanted = set(ids)
+        return sum(
+            block.positions[:, 0].nbytes * sum(ball_id in wanted for ball_id in block.ids)
+            for block in self.blocks()
+        )
+
+    def load(self, blocks: list[SavedTrailBlock], ids: dict[str, str]) -> None:
+        """Add blocks that end now.
+
+        ``ids`` maps saved ids to current ones, and others are left out.
+        """
+        self._end_block()
+        for saved in blocks:
+            columns = [i for i, ball_id in enumerate(saved.ids) if ball_id in ids]
+            if columns:
+                self._finished.append(
+                    TrailBlock(
+                        0,  # set below
+                        self._step - saved.steps_ago,
+                        [ids[saved.ids[i]] for i in columns],
+                        saved.positions[:, columns],
+                    )
+                )
+        self._finished.sort(key=lambda block: block.first_step + len(block.positions))
+        # Renderers go on after the key of the last block, so keys must follow the new order
+        self._finished = [replace(block, key=self._take_key()) for block in self._finished]
+        self._drop_oldest()
+        self._revision += 1
+
+    # ------------------------------------------------------------------ blocks
     def _continues(self, ids: list[str], start: np.ndarray) -> bool:
         block = self._current
         return (
@@ -78,12 +130,15 @@ class TrailRecorder(TrailHistory):
         self._end_block()
         positions = np.empty((BLOCK_STEPS + 1, *start.shape), dtype=np.float32)
         positions[0] = start
-        self._current = TrailBlock(self._next_key, self._step, list(ids), positions)
-        self._next_key += 1
+        self._current = TrailBlock(self._take_key(), self._step, list(ids), positions)
         self._rows = 1
         self._source_ids = ids
         self._forgotten = False
         self._drop_oldest()
+
+    def _take_key(self) -> int:
+        self._next_key += 1
+        return self._next_key - 1
 
     def _end_block(self) -> None:
         if self._current is None:

@@ -23,7 +23,7 @@ In 3D, with the `heat` force style:
   - Balls have a `Trail: ON` / `Trail: OFF` button on their card in the Inventory, and in the Entity Editor when you edit them. Turning one on while Trails is `OFF` switches to `CHOSEN`.
   - With `ALL` these buttons are disabled. Your choice comes back with `CHOSEN`.
 - Trail style: `LINE` is the whole path, `DOTS` one dot every few steps, and `FADE` the last seconds, fainter with age
-- Clear Trails: forgets the paths so far. Switching 2D/3D and loading a full scene do too.
+- Clear Trails: forgets the paths so far. Switching 2D/3D and loading a full scene do too, but a scene can bring its own (see [Scenes](#scenes)).
 - Pause
 - Speed: a bar with nine stops from 1/16x to 16x. It works while paused, and pausing doesn't change it.
 
@@ -77,6 +77,14 @@ buttons:
 Save and load dialogs start in `<MLINPHYSICS_HOME>/scenes`. `MLINPHYSICS_HOME` is an
 environment variable that defaults to `~/Documents/MLinPhysics`. The folder is created
 when needed, and you can browse to any other folder.
+
+Both save dialogs have an **Include trails** button if the paths of the saved balls were
+recorded. It starts `OFF` each time and shows how much it adds before compression, for
+example `(31 MB)`. The file then has the paths of the saved balls and which of them are
+chosen. Full scenes also save the Trails mode.
+- A full scene replaces the recorded paths, the choice and the mode. Without trails in the
+  file, nothing is recorded or chosen any more, and the mode stays.
+- A partial scene adds its paths so that they end now, and its choice. The mode stays.
 
 Scene files store when they were saved and an optional author. The Author field starts
 with the environment variable `MLINPHYSICS_AUTHOR`, or `author@mlinphysics.com` if it

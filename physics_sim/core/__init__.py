@@ -14,6 +14,8 @@ __all__: list[str] = [
     "PhysicalEntity",
     "PhysicsEngine",
     "Renderer",
+    "SavedTrailBlock",
+    "SavedTrails",
     "SceneData",
     "ShownTrails",
     "TintAt",
@@ -34,7 +36,7 @@ from .force_renderer import ForceRenderer
 from .grid_renderer import GridRenderer
 from .layout_region import LayoutRegion
 from .renderer import Renderer
-from .scene_data import ForceRecord, ImportReport, SceneData
+from .scene_data import ForceRecord, ImportReport, SavedTrailBlock, SavedTrails, SceneData
 from .trail_renderer import TrailRenderer
 from .trails import ShownTrails, TrailBlock, TrailHistory
 from .viewport import Camera, Viewport

@@ -7,6 +7,7 @@ and textures it, which also lets it wrap the rotation pattern around a ball.
 import numpy as np
 from kivy.graphics.texture import Texture
 
+from physics_sim.rendering.shared.quad_mesh import CORNERS, QuadMesh
 from physics_sim.textures import (
     DISC_FILL,
     MAP_SIZE,
@@ -15,8 +16,6 @@ from physics_sim.textures import (
     disc_map,
     tile_map,
 )
-
-from ._quad_mesh import CORNERS, QuadMesh
 
 # What the shader draws in a quad
 DISC, TILE, SHADOW, SOLID = range(4)
@@ -37,7 +36,7 @@ _VERTEX_DTYPE = np.dtype([
     ("right", np.float32, 3),
     ("up", np.float32, 3),
     ("towards", np.float32, 3),
-    ("glass", np.float32, 4),  # color and opacity of what is in front of the shape
+    ("cover", np.float32, 4),  # color and opacity of what is in front of the shape
     ("kind", np.float32),
     ("patterned", np.float32),
     ("selected", np.float32),
@@ -53,7 +52,7 @@ _MESH_FIELDS = [
     ("right", 3),
     ("up", 3),
     ("towards", 3),
-    ("glass", 4),
+    ("cover", 4),
     ("options", 4),
 ]
 
@@ -66,7 +65,7 @@ attribute vec2 vSize;
 attribute vec3 vRight;
 attribute vec3 vUp;
 attribute vec3 vTowards;
-attribute vec4 vGlass;
+attribute vec4 vCover;
 attribute vec4 vOptions;
 varying vec2 local;
 varying vec2 cell;
@@ -75,7 +74,7 @@ varying vec2 size;
 varying vec3 right;
 varying vec3 up;
 varying vec3 towards;
-varying vec4 glass;
+varying vec4 cover;
 varying vec4 options;
 
 void main() {
@@ -86,7 +85,7 @@ void main() {
     right = vRight;
     up = vUp;
     towards = vTowards;
-    glass = vGlass;
+    cover = vCover;
     options = vOptions;
     gl_Position = projection_mat * modelview_mat * vec4(vPosition.xy, 0.0, 1.0);
 }
@@ -101,7 +100,7 @@ varying vec2 size;
 varying vec3 right;
 varying vec3 up;
 varying vec3 towards;
-varying vec4 glass;
+varying vec4 cover;
 varying vec4 options;
 
 const vec3 SELECTION = vec3(1.0, 0.85, 0.0);
@@ -177,7 +176,7 @@ void main() {
     } else {
         gl_FragColor = tint;
     }
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, glass.rgb, glass.a);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, cover.rgb, cover.a);
 }
 """.replace("DISC_FILL", str(DISC_FILL)).replace("TILE_BORDER", str(TILE_BORDER))
 
@@ -210,7 +209,7 @@ def _build_atlas(textures: EntityTextures) -> Texture:
     return atlas
 
 
-class EntityBatch:
+class EntityMesh:
     def __init__(self, textures: EntityTextures):
         self._mesh = QuadMesh(
             _MESH_FIELDS, _VERTEX_SHADER, _FRAGMENT_SHADER, _build_atlas(textures)

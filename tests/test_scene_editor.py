@@ -19,6 +19,7 @@ from physics_sim import (
     Simulator,
 )
 from physics_sim.scene.codec import read_scene
+from physics_sim.scene.geometry import screen_positions
 
 ESC, TAB, SPACE, KEY_A, KEY_F, KEY_G = 27, 9, 32, 97, 102, 103
 DRAG = DragForce.get_name()
@@ -42,13 +43,13 @@ def _sim(dims=2):
     sim.engine.add_force(LinearGravityForce())
     sim.engine.add_force(DragForce())
     sim.force_manager_section.update_active_forces(sim.engine.get_forces())
-    sim._refresh_inventory()
+    sim.refresh_inventory()
     return sim
 
 
 def _screen(sim, entity_id):
-    renderer = sim.viewport_section.renderer
-    points = renderer.entity_screen_positions(sim.engine.get_render_data())
+    viewport = sim.viewport_section.renderer.viewport
+    points = screen_positions(sim.engine.get_render_data(), viewport)
     return next((x, y) for i, x, y in points if i == entity_id)
 
 
@@ -104,7 +105,7 @@ def check_enter_while_paused_stays_paused_on_exit():
 def check_enter_clears_add_mode_and_entity_editor():
     sim = _sim()
     sim.control_section.placement_controls.set_add_mode(True)
-    sim._on_add_mode_toggle(True)
+    sim.set_add_mode(True)
     sim.scene.enter_editor()
     assert sim.add_mode is False
     assert sim.control_section.placement_controls.add_mode is False
@@ -180,8 +181,8 @@ def check_viewport_click_toggles_entity_3d():
 def check_rectangle_corner_is_clickable():
     sim = _sim()
     sim.scene.enter_editor()
-    renderer = sim.viewport_section.renderer
-    _click(sim, renderer.physics_to_screen_x(7.9), renderer.physics_to_screen_y(6.4))
+    viewport = sim.viewport_section.renderer.viewport
+    _click(sim, *viewport.to_screen(np.array([7.9, 6.4])))
     assert _ids(sim) == {"r"}
 
 
@@ -189,8 +190,8 @@ def check_viewport_click_on_empty_space_keeps_selection():
     sim = _sim()
     sim.scene.enter_editor()
     _click_entity(sim, "a")
-    renderer = sim.viewport_section.renderer
-    _click(sim, renderer.physics_to_screen_x(11.5), renderer.physics_to_screen_y(0.5))
+    viewport = sim.viewport_section.renderer.viewport
+    _click(sim, *viewport.to_screen(np.array([11.5, 0.5])))
     assert _ids(sim) == {"a"}
 
 
@@ -201,7 +202,7 @@ def check_circle_adds_and_does_not_remove():
     x, y = _screen(sim, "b")
     renderer = sim.viewport_section.renderer
     # Reaches a and b (2 units away), not c.
-    _drag(sim, x, y, renderer.scale * 2.5)
+    _drag(sim, x, y, renderer.viewport.pixels_per_unit * 2.5)
     assert _ids(sim) == {"a", "b"}
 
 
@@ -218,7 +219,7 @@ def check_preview_count_matches_circle():
     sim.scene.enter_editor()
     _click_entity(sim, "a")
     x, y = _screen(sim, "b")
-    radius = sim.viewport_section.renderer.scale * 2.5
+    radius = sim.viewport_section.renderer.viewport.pixels_per_unit * 2.5
     assert sim.viewport_section.on_selection_preview(x, y, radius) == 1
     assert _ids(sim) == {"a"}
 
@@ -305,10 +306,10 @@ def check_shows_hint_on_entry_and_hides_on_exit():
     hint = sim.viewport_section.hint_label
     assert hint.text == "SELECTING · simulation paused · drag = circle · click = toggle · Esc = exit"
     assert hint.opacity == 1
-    assert len(sim.viewport_section.renderer.selection_group.children) > 0
+    assert len(sim.viewport_section.renderer.layers.selection.children) > 0
     sim.scene.exit_editor()
     assert hint.opacity == 0
-    assert len(sim.viewport_section.renderer.selection_group.children) == 0
+    assert len(sim.viewport_section.renderer.layers.selection.children) == 0
 
 
 # ---------------------------------------------------------------- keyboard
@@ -415,7 +416,7 @@ def check_save_selection_writes_partial_and_exits():
 def check_save_full_writes_all_without_pausing():
     sim = _sim()
     folder = tempfile.mkdtemp()
-    sim._simulation_time = 2.5
+    sim.simulation_time = 2.5
     sim.control_section.scene_controls.save_full_button.dispatch("on_release")
     assert not sim.engine.is_paused()
     _confirm_save(sim, folder, "whole")

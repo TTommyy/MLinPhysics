@@ -11,6 +11,7 @@ from physics_sim.scene.geometry import (
     entities_in_circle,
     hit_test_2d,
     hit_test_3d,
+    screen_positions,
 )
 from physics_sim.scene.model import (
     KIND_FULL,
@@ -83,7 +84,7 @@ class SceneController:
         if not self._was_paused:
             sim.pause()
         sim.control_section.placement_controls.set_add_mode(False)
-        sim._on_add_mode_toggle(False)
+        sim.set_add_mode(False)
         sim.entity_selector.clear_selection()
         sim.control_section.entity_editor.clear()
 
@@ -92,7 +93,7 @@ class SceneController:
         sim.inventory_section.set_selection_mode(self.selection, self._on_changed)
         sim.force_manager_section.set_selection_mode(self.selection, self._on_changed)
         self._on_changed()
-        sim._update_status()
+        sim.update_status()
 
     def exit_editor(self) -> None:
         if not self.is_editing:
@@ -104,8 +105,8 @@ class SceneController:
         sim.force_manager_section.set_selection_mode(None)
         if not self._was_paused:
             sim.pause()
-        sim._refresh_inventory()
-        sim._update_status()
+        sim.refresh_inventory()
+        sim.update_status()
 
     def _apply_mode(self, active: bool) -> None:
         control = self.sim.control_section
@@ -127,7 +128,7 @@ class SceneController:
         self.sim.control_section.scene_selection_panel.update_counts(
             selection.entity_count, selection.force_count, all_selected
         )
-        self.sim._refresh_inventory()
+        self.sim.refresh_inventory()
         self.sim.force_manager_section.refresh_selection()
 
     def _select_all(self) -> None:
@@ -143,24 +144,20 @@ class SceneController:
 
     # ------------------------------------------------------------------ viewport
     def _on_viewport_click(self, x: float, y: float) -> None:
-        renderer = self.sim.viewport_section.renderer
+        viewport = self.sim.viewport_section.renderer.viewport
         data = self.sim.engine.get_render_data()
-        if renderer.dimensions == 3:
-            hit = hit_test_3d(x, y, data, renderer.project_3d, renderer._scale_3d)
+        if viewport.dimensions == 3:
+            hit = hit_test_3d(x, y, data, viewport)
         else:
-            hit = hit_test_2d(
-                renderer.screen_to_physics_x(x),
-                renderer.screen_to_physics_y(y),
-                data,
-                MIN_HIT_PX / renderer.scale,
-            )
+            place_x, place_y = viewport.to_physics(x, y)
+            hit = hit_test_2d(place_x, place_y, data, MIN_HIT_PX / viewport.pixels_per_unit)
         if hit is not None:
             self.selection.toggle_entity(hit)
             self._on_changed()
 
     def _ids_in_circle(self, cx: float, cy: float, radius: float) -> list[str]:
-        renderer = self.sim.viewport_section.renderer
-        points = renderer.entity_screen_positions(self.sim.engine.get_render_data())
+        viewport = self.sim.viewport_section.renderer.viewport
+        points = screen_positions(self.sim.engine.get_render_data(), viewport)
         return entities_in_circle(points, cx, cy, radius)
 
     def _on_viewport_circle(self, cx: float, cy: float, radius: float) -> None:
@@ -233,12 +230,12 @@ class SceneController:
                     entity_ids=self.selection.entity_ids,
                     forces=self.selection.forces,
                     kind=KIND_PARTIAL,
-                    sim_time=sim._simulation_time,
+                    sim_time=sim.simulation_time,
                     author=author,
                 )
             else:
                 scene = sim.engine.export_scene(
-                    sim_time=sim._simulation_time, author=author
+                    sim_time=sim.simulation_time, author=author
                 )
             write_scene(path, scene)
         except (SceneFileError, ValueError) as exc:

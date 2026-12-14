@@ -1,17 +1,17 @@
-"""Force field as a map of its strength, with small arrows for the direction.
-
-In 2D the strength colors the background. In 3D it fills the box, see ``_force_glass``.
-"""
-
 import numpy as np
-from kivy.graphics import InstructionGroup
 from kivy.graphics.texture import Texture
 
-from ._force_arrows import ArrowMesh, place_arrows
-from ._force_field import ForceField, lattice
-from ._force_glass import GlassVolume
-from ._quad_mesh import CORNERS, QuadMesh
-from ._strength_colors import RAMP_GLSL, ramp
+from physics_sim.core import ForceField, Viewport, lattice
+from physics_sim.rendering.layers import Layers
+from physics_sim.rendering.shared.quad_mesh import CORNERS, QuadMesh
+from physics_sim.rendering.shared.strength_colors import RAMP_GLSL, ramp
+from physics_sim.rendering.shared.text import TextTextureCache
+
+from .arrow_mesh import ArrowMesh, place_arrows
+from .base import KivyForceRenderer
+from .glass import GlassVolume
+
+_ARROW_SPACING = {2: 84.0, 3: 125.0}  # pixels
 
 MAP_SAMPLES = (96, 48)
 # Strength stored as the texture's highest value, above 1 so that the edge of the
@@ -66,43 +66,51 @@ void main() {
 ).replace("@MAX_STRENGTH@", str(MAX_STRENGTH))
 
 
-class HeatView:
-    _ARROW_SPACING = {2: 84.0, 3: 125.0}  # pixels
+class HeatForces(KivyForceRenderer):
+    """A map of the strength, with small arrows for the direction.
 
-    def __init__(self):
+    In 2D the strength colors the background. In 3D it fills the box with glass.
+    """
+
+    @classmethod
+    def get_name(cls) -> str:
+        return "heat"
+
+    @classmethod
+    def get_legend_colors(cls, strengths: np.ndarray) -> np.ndarray:
+        # Same as in the fragment shader
+        t = np.clip(strengths / 0.55, 0.0, 1.0)
+        amount = 0.62 * t * t * (3.0 - 2.0 * t)
+        return 1.0 + (ramp(0.8 * strengths) - 1.0) * amount[:, None]
+
+    def __init__(self, layers: Layers, text: TextTextureCache):
+        super().__init__(layers, text)
         self._texture = Texture.create(size=MAP_SAMPLES, colorfmt="rgba")
         self._texture.min_filter = self._texture.mag_filter = "nearest"
         self._map = QuadMesh(_FIELDS, _VERTEX_SHADER, _FRAGMENT_SHADER, self._texture)
         self._glass = GlassVolume()
         self._arrows = ArrowMesh()
-        self.below_grid = self._map.instructions
-        self.above_grid = InstructionGroup()
-        self.above_grid.add(self._glass.instructions)
-        self.above_grid.add(self._arrows.instructions)
+        layers.field_below_grid.add(self._map.instructions)
+        layers.field.add(self._glass.instructions)
+        layers.field.add(self._arrows.instructions)
 
-    @staticmethod
-    def legend_colors(strengths: np.ndarray) -> np.ndarray:
-        t = np.clip(strengths / 0.55, 0.0, 1.0)
-        amount = 0.62 * t * t * (3.0 - 2.0 * t)
-        return 1.0 + (ramp(0.8 * strengths) - 1.0) * amount[:, None]
-
-    def clear(self) -> None:
+    def clear_field(self) -> None:
         self._map.clear()
         self._glass.clear()
         self._arrows.clear()
 
-    def glass_over(self, points: np.ndarray) -> np.ndarray | None:
-        return self._glass.glass_over(points)
+    def tint_at(self, points: np.ndarray) -> np.ndarray | None:
+        return self._glass.tint_at(points)
 
-    def update(self, renderer, field: ForceField, now: float) -> None:
-        if renderer.dimensions == 2:
-            self._update_map(renderer, field)
+    def draw_field(self, viewport: Viewport, field: ForceField, time: float) -> None:
+        if viewport.dimensions == 2:
+            self._update_map(viewport, field)
         else:
-            self._glass.update(renderer, field)
-        self._update_arrows(renderer, field)
+            self._glass.update(viewport, field)
+        self._update_arrows(viewport, field)
 
-    def _update_map(self, renderer, field: ForceField) -> None:
-        width, height = renderer.sim_bounds
+    def _update_map(self, viewport: Viewport, field: ForceField) -> None:
+        width, height = viewport.bounds
         columns, rows = MAP_SAMPLES
         x, y = np.meshgrid(
             (np.arange(columns) + 0.5) * width / columns,
@@ -120,12 +128,12 @@ class HeatView:
 
         quad = self._map.new_quads(1)
         quad["place"] = (CORNERS + 1.0) / 2.0
-        quad["position"] = renderer.to_screen(quad["place"] * renderer.sim_bounds)
+        quad["position"] = viewport.to_screen(quad["place"] * viewport.bounds)
         self._map.draw(quad)
 
-    def _update_arrows(self, renderer, field: ForceField) -> None:
-        spacing = self._ARROW_SPACING[renderer.dimensions] / renderer.pixels_per_unit
-        points = lattice(renderer.sim_bounds, spacing)
+    def _update_arrows(self, viewport: Viewport, field: ForceField) -> None:
+        spacing = _ARROW_SPACING[viewport.dimensions] / viewport.pixels_per_unit
+        points = lattice(viewport.bounds, spacing)
         directions, strengths = field.directions_and_strengths(points)
         shown = strengths > 0.0
         if not shown.any():
@@ -134,9 +142,9 @@ class HeatView:
         points, directions = points[shown], directions[shown]
         lengths = (0.28 + 0.12 * strengths[shown]) * spacing
         start, end, opacities, widths, order = place_arrows(
-            renderer, points, directions, lengths, width=2.3
+            viewport, points, directions, lengths, width=2.3
         )
-        glass = self.glass_over(points)
-        if glass is not None:
-            opacities *= 1.0 - 0.8 * glass[order, 3]
+        tint = self.tint_at(points)
+        if tint is not None:
+            opacities *= 1.0 - 0.8 * tint[order, 3]
         self._arrows.draw(start, end, np.full(len(points), -1.0), opacities, widths)

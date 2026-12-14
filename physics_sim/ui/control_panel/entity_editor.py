@@ -275,7 +275,7 @@ class EntityEditorPanel:
         self.entity_instance = None
         self._build_idle()
 
-    def _report_errors(self):
+    def report_errors(self):
         if self.error_label is not None:
             self.error_label.text = "\n".join(self.validation_errors)
 
@@ -337,7 +337,7 @@ class EntityEditorPanel:
             data[name] = bool(cb.active)
 
         self.validation_errors = errors
-        self._report_errors()
+        self.report_errors()
         return data
 
     def get_entity_object(

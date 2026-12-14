@@ -28,7 +28,7 @@ def _sim():
     sim.engine.add_entity(Ball(np.array([2.0, 3.0]), np.array([1.0, 0.0]), entity_id="a"))
     sim.engine.add_force(DragForce())
     sim.force_manager_section.update_active_forces(sim.engine.get_forces())
-    sim._refresh_inventory()
+    sim.refresh_inventory()
     return sim
 
 

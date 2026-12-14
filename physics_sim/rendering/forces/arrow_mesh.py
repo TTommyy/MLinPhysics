@@ -1,11 +1,8 @@
-"""Force field as arrows: longer and darker means stronger."""
-
 import numpy as np
-from kivy.graphics import InstructionGroup
 
-from ._force_field import ForceField, lattice
-from ._quad_mesh import CORNERS, QuadMesh
-from ._strength_colors import RAMP_GLSL, ramp
+from physics_sim.core import Viewport
+from physics_sim.rendering.shared.quad_mesh import CORNERS, QuadMesh
+from physics_sim.rendering.shared.strength_colors import RAMP_GLSL
 
 _FIELDS = [
     ("position", 2),
@@ -93,7 +90,7 @@ class ArrowMesh:
 
 
 def place_arrows(
-    renderer,
+    viewport: Viewport,
     points: np.ndarray,
     directions: np.ndarray,
     lengths: np.ndarray,
@@ -105,49 +102,13 @@ def place_arrows(
     The last result is the order they were put in.
     """
     half = directions * lengths[:, None] / 2.0
-    if renderer.dimensions == 2:
-        start, end = renderer.to_screen(points - half), renderer.to_screen(points + half)
+    if viewport.dimensions == 2:
+        start, end = viewport.to_screen(points - half), viewport.to_screen(points + half)
         ones = np.ones(len(points))
         return start, end, ones, width * ones, np.arange(len(points))
-    depths = renderer.project_points_3d(points)[:, 2]
+    depths = viewport.project(points)[:, 2]
     nearness = 1.0 - (depths - depths.min()) / max(np.ptp(depths), 1e-6)
     order = np.argsort(-depths, kind="stable")
-    start, end = renderer.to_screen(points - half), renderer.to_screen(points + half)
+    start, end = viewport.to_screen(points - half), viewport.to_screen(points + half)
     opacities, widths = 0.5 + 0.5 * nearness, width * (0.7 + 0.5 * nearness)
     return start[order], end[order], opacities[order], widths[order], order
-
-
-class ArrowsView:
-    _SPACING_2D = 62.0  # pixels
-    _SPACING_3D = 100.0
-
-    def __init__(self):
-        self.below_grid = InstructionGroup()
-        self._mesh = ArrowMesh()
-        self.above_grid = self._mesh.instructions
-
-    @staticmethod
-    def legend_colors(strengths: np.ndarray) -> np.ndarray:
-        return ramp(0.18 + 0.82 * strengths)
-
-    def clear(self) -> None:
-        self._mesh.clear()
-
-    def glass_over(self, points: np.ndarray) -> None:
-        return None
-
-    def update(self, renderer, field: ForceField, now: float) -> None:
-        pixels = self._SPACING_2D if renderer.dimensions == 2 else self._SPACING_3D
-        spacing = pixels / renderer.pixels_per_unit
-        points = lattice(renderer.sim_bounds, spacing)
-        directions, strengths = field.directions_and_strengths(points)
-        shown = strengths > 0.0
-        if not shown.any():
-            self.clear()
-            return
-        points, directions, strengths = points[shown], directions[shown], strengths[shown]
-        lengths = (0.30 + 0.70 * strengths) * 0.8 * spacing
-        start, end, opacities, widths, order = place_arrows(
-            renderer, points, directions, lengths, width=2.7
-        )
-        self._mesh.draw(start, end, strengths[order], opacities, widths)

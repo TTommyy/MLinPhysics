@@ -1,7 +1,11 @@
 """Selection geometry: circle tests and click hit testing."""
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
+
+import numpy as np
+
+from physics_sim.core import Viewport
 
 CLICK_MAX_PX = 6.0
 MIN_HIT_PX = 7.0
@@ -10,6 +14,16 @@ MIN_HIT_PX = 7.0
 def is_click(radius_px: float) -> bool:
     """A press that moved less than this is a click rather than a circle."""
     return radius_px < CLICK_MAX_PX
+
+
+def screen_positions(
+    render_data: list[dict], viewport: Viewport
+) -> list[tuple[str, float, float]]:
+    """Screen position of each entity's center, as ``(id, x, y)``."""
+    if not render_data:
+        return []
+    points = viewport.to_screen(np.array([data["position"] for data in render_data]))
+    return [(data["id"], x, y) for data, (x, y) in zip(render_data, points.tolist())]
 
 
 def entities_in_circle(
@@ -52,17 +66,17 @@ def hit_test_2d(
 
 
 def hit_test_3d(
-    sx: float,
-    sy: float,
-    render_data: list[dict],
-    project: Callable[[float, float, float], tuple[float, float, float, float]],
-    scale: float,
+    sx: float, sy: float, render_data: list[dict], viewport: Viewport
 ) -> str | None:
     """Entity under a screen point. The one nearest the camera wins."""
+    if not render_data:
+        return None
+    positions = np.array([data["position"] for data in render_data], dtype=np.float64)
+    scales = viewport.pixels_per_unit_at(positions)
     hits: list[tuple[float, float, str]] = []
-    for data in render_data:
-        x, y, z = (float(c) for c in data["position"])
-        px, py, z_cam, perspective = project(x, y, z)
+    for data, (px, py, depth, _), scale in zip(
+        render_data, viewport.project(positions).tolist(), scales.tolist()
+    ):
         if "radius" in data:
             body = float(data["radius"])
         else:
@@ -72,6 +86,6 @@ def hit_test_3d(
                 + float(data["depth"]) ** 2
             )
         distance = math.hypot(px - sx, py - sy)
-        if distance <= max(body * scale * perspective, MIN_HIT_PX):
-            hits.append((z_cam, distance, data["id"]))
+        if distance <= max(body * scale, MIN_HIT_PX):
+            hits.append((depth, distance, data["id"]))
     return min(hits)[2] if hits else None

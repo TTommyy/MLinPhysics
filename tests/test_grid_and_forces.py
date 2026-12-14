@@ -20,7 +20,9 @@ from physics_sim import (
     SpringTetherPBDForce,
     VortexForce,
 )
-from physics_sim.core import LayoutRegion
+from physics_sim.core import LayoutRegion, Viewport
+from physics_sim.rendering.forces import FlowForces
+from physics_sim.rendering.shared.text import TextTextureCache
 from physics_sim.view_styles import FORCE_STYLES, GRID_STYLES, ViewStyles
 
 warnings.simplefilter("error", RuntimeWarning)
@@ -29,10 +31,8 @@ BOUNDS = (12.0, 8.0, 6.0)
 
 
 def _renderer(dims, grid="ruled", forces="flow", show_forces=True):
-    renderer = KivyRenderer(
-        LayoutRegion(0, 0, *SIZE), *BOUNDS[:2], sim_depth=BOUNDS[2],
-        dimensions=dims, view=ViewStyles(grid=grid, forces=forces),
-    )
+    viewport = Viewport(LayoutRegion(0, 0, *SIZE), BOUNDS[:dims])
+    renderer = KivyRenderer(viewport, view=ViewStyles(grid=grid, forces=forces))
     renderer.show_forces = show_forces
     return renderer
 
@@ -42,10 +42,10 @@ def _pixels(renderer):
     with fbo:
         ClearColor(1, 1, 1, 1)
         ClearBuffers()
-    fbo.add(renderer.instructions)
+    fbo.add(renderer.layers.root)
     fbo.draw()
     pixels = np.frombuffer(fbo.pixels, dtype=np.uint8).reshape(SIZE[1], SIZE[0], 4)
-    fbo.remove(renderer.instructions)
+    fbo.remove(renderer.layers.root)
     return pixels[..., :3].astype(int)
 
 
@@ -68,10 +68,12 @@ def _stronger_to_the_right(points):
 
 def _draw(renderer, sample, frames=1, entities=()):
     for _ in range(frames):
-        renderer.render_grid()
-        renderer.render_force_field(sample)
-        renderer.render_entities(list(entities))
+        renderer.render_frame(list(entities), sample)
     return _pixels(renderer)
+
+
+def _on_screen(renderer, *place):
+    return renderer.viewport.to_screen(np.array(place))
 
 
 # ---------------------------------------------------------------- grid
@@ -84,18 +86,17 @@ def check_grid_lines_are_where_the_coordinates_say():
     renderer = _renderer(2, show_forces=False)
     pixels = _draw(renderer, None)
     for x in (2.0, 4.0, 10.0):
-        y = renderer.physics_to_screen_y(3.3)
-        on = _darkness(pixels, renderer.physics_to_screen_x(x), y)
-        off = _darkness(pixels, renderer.physics_to_screen_x(x + 0.3), y)
+        on = _darkness(pixels, *_on_screen(renderer, x, 3.3))
+        off = _darkness(pixels, *_on_screen(renderer, x + 0.3, 3.3))
         assert on > off + 20, (x, on, off)
 
     renderer = _renderer(3, show_forces=False)
     for azimuth in (0.0, 1.0, 2.5, 4.0):
-        renderer.orbit_camera(azimuth, 0.1)
+        renderer.viewport.orbit(azimuth, 0.1)
         pixels = _draw(renderer, None)
         for x in (2.0, 4.0, 8.0):
-            on = _darkness(pixels, *renderer.project_3d(x, 3.3, 0.0)[:2])
-            off = _darkness(pixels, *renderer.project_3d(x + 0.27, 3.3, 0.0)[:2])
+            on = _darkness(pixels, *_on_screen(renderer, x, 3.3, 0.0))
+            off = _darkness(pixels, *_on_screen(renderer, x + 0.27, 3.3, 0.0))
             assert on > off + 12, (azimuth, x, on, off)
 
 
@@ -152,9 +153,9 @@ def check_stronger_places_are_darker_in_the_heat_map():
         renderer.toggle_grid()
         pixels = _draw(renderer, _field(_stronger_to_the_right))
         if dims == 2:
-            points = [(renderer.physics_to_screen_x(x), renderer.physics_to_screen_y(4.0)) for x in (1.0, 11.0)]
+            points = [_on_screen(renderer, x, 4.0) for x in (1.0, 11.0)]
         else:
-            points = [renderer.project_3d(x, 4.0, 3.0)[:2] for x in (1.5, 10.5)]
+            points = [_on_screen(renderer, x, 4.0, 3.0) for x in (1.5, 10.5)]
         weak, strong = (pixels[int(y) - 9 : int(y) + 9, int(x) - 9 : int(x) + 9, 0].mean() for x, y in points)
         assert strong < weak - 30, (dims, weak, strong)
 
@@ -162,10 +163,10 @@ def check_stronger_places_are_darker_in_the_heat_map():
 def check_flow_moves_along_the_force():
     for dims in (2, 3):
         renderer = _renderer(dims, forces="flow")
-        renderer.force_clock = iter(np.arange(0.0, 100.0, 1.0 / 60.0)).__next__
+        renderer.clock = iter(np.arange(0.0, 100.0, 1.0 / 60.0)).__next__
         sample = _uniform([3.0, 0.0, 0.0][:dims])
-        view = renderer.force_view
-        view._random = np.random.default_rng(1)
+        view = FlowForces(renderer.layers, TextTextureCache(), np.random.default_rng(1))
+        renderer.forces = view
         _draw(renderer, sample, frames=3)
         before = view.particles.copy()
         _draw(renderer, sample, frames=1)
@@ -191,10 +192,10 @@ def check_heat_glass_tints_balls_behind_it_but_not_in_front():
     def color_of(position, sample):
         renderer = _renderer(3, forces="heat")
         pixels = _draw(renderer, sample, entities=[_sphere("b", tuple(position))])
-        x, y, _, _ = renderer.project_3d(*position)
+        x, y = _on_screen(renderer, *position)
         return pixels[int(y) - 2 : int(y) + 3, int(x) - 2 : int(x) + 3].mean(axis=(0, 1))
 
-    towards_camera = _renderer(3)._cam_dir
+    towards_camera = _renderer(3).viewport.camera.towards_viewer
     calm = _uniform([0.0, 0.0, 0.0])
     front, back = center + 2.6 * towards_camera, center - 2.6 * towards_camera
     tint_front = np.abs(color_of(front, _field(core)) - color_of(front, calm)).max()
@@ -207,11 +208,11 @@ def check_even_field_has_fog_but_no_shells():
     for strength in (9.81, 1.0, 3.3, 0.07):
         _draw(renderer, _uniform([0.0, 0.0, -strength]))
         points = np.random.default_rng(2).uniform(0.2, 1.0, (200, 3)) * (11.0, 7.0, 5.0)
-        opacity = renderer.force_view.glass_over(points)[:, 3]
+        opacity = renderer.forces.tint_at(points)[:, 3]
         assert 0.02 < opacity.max() < 0.5, (strength, opacity.max())
         # The same amount of fog per length everywhere, so it only depends on the depth
-        towards = renderer._cam_dir
-        deeper = renderer.force_view.glass_over(points - 0.05 * towards)[:, 3]
+        towards = renderer.viewport.camera.towards_viewer
+        deeper = renderer.forces.tint_at(points - 0.05 * towards)[:, 3]
         assert np.abs(deeper - opacity).max() < 0.01, (strength, np.abs(deeper - opacity).max())
 
 
@@ -242,7 +243,7 @@ def _sim(dims, style):
     engine.add_entity(Ball(np.full(dims, 2.0), np.zeros(dims), entity_id="b"))
     sim = Simulator(config, engine)
     sim.setup()
-    sim._on_forces_toggle()
+    sim.on_key_press("f")
     return sim
 
 
@@ -250,19 +251,21 @@ def check_app_shows_force_changes_on_the_next_frame():
     for dims in (2, 3):
         sim = _sim(dims, "heat")
         seen = []
-        original = sim.viewport_section.renderer.render_force_field
+        original = sim.engine.get_forces_render_data
 
-        def spy(sample):
-            seen.append(sample(np.full((1, dims), 3.0))["vector_field"][0].copy())
-            original(sample)
+        def spy(points):
+            data = original(points)
+            seen.append(data["vector_field"][0].copy())
+            return data
 
-        sim.viewport_section.renderer.render_force_field = spy
+        sim.engine.get_forces_render_data = spy
         force = LinearGravityForce()
         sim.engine.add_force(force)
         sim.on_update(1.0 / 60.0)
+        before = seen[-1]
         force.update_parameters({"acceleration": [5.0] + [0.0] * (dims - 1)})
         sim.on_update(1.0 / 60.0)
-        assert seen[-2][-1] < -9 and seen[-1][0] == 5.0, seen
+        assert before[-1] < -9 and seen[-1][0] == 5.0, (before, seen[-1])
 
 
 def check_app_survives_switching_everything():
@@ -274,14 +277,14 @@ def check_app_survives_switching_everything():
                 sim.engine.add_force(force)
                 sim.on_update(1.0 / 60.0)
             renderer = sim.viewport_section.renderer
-            renderer.orbit_camera(0.5, 0.2)
+            renderer.viewport.orbit(0.5, 0.2)
             renderer.set_region(0, 0, 0, 0)
             sim.on_update(1.0 / 60.0)
             renderer.set_region(10, 20, 500, 300)
             sim.on_update(1.0 / 60.0)
-            sim._on_forces_toggle()
+            sim.on_key_press("f")
             sim.on_update(1.0 / 60.0)
-            sim._on_forces_toggle()
+            sim.on_key_press("f")
             sim.toggle_dimensions()
             sim.on_update(1.0 / 60.0)
 """

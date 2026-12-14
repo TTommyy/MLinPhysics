@@ -5,7 +5,7 @@ from kivy.metrics import dp
 from kivy.uix.label import Label
 from kivy.uix.stencilview import StencilView
 
-from physics_sim.core import Force, LayoutRegion
+from physics_sim.core import ForceSampler, LayoutRegion, Viewport
 from physics_sim.rendering import KivyRenderer
 from physics_sim.scene.geometry import is_click
 from physics_sim.textures import EntityTextures
@@ -40,10 +40,7 @@ class ViewportSection(StencilView):
     def __init__(
         self,
         region: LayoutRegion | None = None,
-        sim_width: float = 20.0,
-        sim_height: float = 10.0,
-        sim_depth: float | None = None,
-        dimensions: int = 2,
+        bounds: tuple[float, ...] = (20.0, 10.0),
         textures: EntityTextures | None = None,
         view: ViewStyles | None = None,
         **kwargs,
@@ -54,18 +51,9 @@ class ViewportSection(StencilView):
             self.pos = (region.x, region.y)
             self.size = (region.width, region.height)
 
-        self.renderer = KivyRenderer(
-            region=LayoutRegion(
-                int(self.x), int(self.y), int(self.width), int(self.height)
-            ),
-            sim_width=sim_width,
-            sim_height=sim_height,
-            sim_depth=sim_depth,
-            dimensions=dimensions,
-            textures=textures,
-            view=view,
-        )
-        self.canvas.add(self.renderer.instructions)
+        region = LayoutRegion(int(self.x), int(self.y), int(self.width), int(self.height))
+        self.renderer = KivyRenderer(Viewport(region, bounds), textures=textures, view=view)
+        self.canvas.add(self.renderer.layers.root)
 
         self.on_click = None
         self.on_camera_changed = None
@@ -92,7 +80,7 @@ class ViewportSection(StencilView):
 
     @property
     def region(self) -> LayoutRegion:
-        return self.renderer.region
+        return self.renderer.viewport.region
 
     def _on_geometry(self, *_):
         self.renderer.set_region(self.x, self.y, self.width, self.height)
@@ -175,14 +163,14 @@ class ViewportSection(StencilView):
             return super().on_touch_down(touch)
         button = getattr(touch, "button", "left") or "left"
         if button.startswith("scroll"):
-            if self.renderer.dimensions == 3:
+            if self.renderer.viewport.dimensions == 3:
                 factor = 1.1 if button == "scrolldown" else (1.0 / 1.1)
-                self.renderer.zoom_camera(factor)
+                self.renderer.viewport.zoom_by(factor)
                 if self.on_camera_changed:
                     self.on_camera_changed()
                 return True
             return super().on_touch_down(touch)
-        if self.renderer.dimensions == 3 and button in ("right", "middle"):
+        if self.renderer.viewport.dimensions == 3 and button in ("right", "middle"):
             self._orbit_touch = touch
             self._orbit_prev = (float(touch.x), float(touch.y))
             touch.grab(self)
@@ -203,7 +191,7 @@ class ViewportSection(StencilView):
             dx = float(touch.x) - self._orbit_prev[0]
             dy = float(touch.y) - self._orbit_prev[1]
             self._orbit_prev = (float(touch.x), float(touch.y))
-            self.renderer.orbit_camera(-dx * 0.008, -dy * 0.008)
+            self.renderer.viewport.orbit(-dx * 0.008, -dy * 0.008)
             if self.on_camera_changed:
                 self.on_camera_changed()
             return True
@@ -228,11 +216,10 @@ class ViewportSection(StencilView):
         pass
 
     def render_with_data(
-        self, render_data: list[dict], forces: list[Force] | None = None
+        self, render_data: list[dict], sample_forces: ForceSampler
     ):
-        """Render grid and simulation entities from engine data dicts."""
-        self.renderer.render_grid()
-        self.renderer.render_entities(render_data)
+        """Draw the simulation as it is now."""
+        self.renderer.render_frame(render_data, sample_forces)
 
     def on_update(self, delta_time: float):
         pass

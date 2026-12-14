@@ -2,6 +2,8 @@ import math
 
 import numpy as np
 
+from physics_sim.core import Viewport
+
 
 class EntitySelector:
     """Handles entity selection via click detection and spatial queries (2D and 3D)."""
@@ -35,7 +37,7 @@ class EntitySelector:
         screen_x: float,
         screen_y: float,
         render_data: list[dict],
-        renderer,
+        viewport: Viewport,
     ) -> str | None:
         """Select closest projected 3D entity near screen click ``(screen_x, screen_y)``."""
         candidates: list[tuple[float, float, str]] = []
@@ -44,24 +46,24 @@ class EntitySelector:
             pos = data.get("position")
             if pos is None or len(pos) < 3:
                 continue
-            sx, sy, z_cam, fp = renderer.project_3d(
-                float(pos[0]), float(pos[1]), float(pos[2])
-            )
+            center = np.array(pos[:3], dtype=np.float64)
+            sx, sy, z_cam, _ = viewport.project(center).tolist()
+            scale = float(viewport.pixels_per_unit_at(center))
             dist_px = math.hypot(sx - screen_x, sy - screen_y)
 
             if "radius" in data:
-                body_px = float(data["radius"]) * renderer._scale_3d * fp
+                body_px = float(data["radius"]) * scale
             else:
                 half_diag = 0.5 * math.sqrt(
                     float(data.get("width", 1.0)) ** 2
                     + float(data.get("height", 1.0)) ** 2
                     + float(data.get("depth", 1.0)) ** 2
                 )
-                body_px = half_diag * renderer._scale_3d * fp
+                body_px = half_diag * scale
 
             hit_px = max(
                 body_px,
-                float(self.selection_radius) * renderer._scale_3d * fp,
+                float(self.selection_radius) * scale,
                 10.0,
             )
             if dist_px <= hit_px:

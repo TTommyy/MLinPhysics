@@ -3,7 +3,7 @@ from kivy.metrics import dp
 from kivy.uix.widget import Widget
 
 from physics_sim.core import LayoutRegion
-from physics_sim.rendering._text_cache import TextTextureCache
+from physics_sim.rendering.shared.text import TextTextureCache
 from physics_sim.ui.sections.base_section import BaseSection
 from physics_sim.ui.utils import color_to_rgba, format_number
 from physics_sim.ui.widgets import TextLabel, hbox

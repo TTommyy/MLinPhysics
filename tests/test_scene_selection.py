@@ -1,5 +1,7 @@
 """Selection state and selection geometry."""
 
+import numpy as np
+
 from physics_sim import DragForce, ExplosionImpulseForce
 from physics_sim.scene.geometry import (
     CLICK_MAX_PX,
@@ -117,29 +119,35 @@ def test_ball_on_top_of_obstacle_wins_2d():
     assert hit_test_2d(5.6, 5.0, [BIG, ball], 0.1) == "ball"
 
 
-def _flat_project(x, y, z):
-    # sx, sy, z_cam, perspective factor
-    return x * 10.0, y * 10.0, z, 1.0
+class FlatViewport:
+    """Looks straight down at 10 pixels per unit, without perspective."""
+
+    def project(self, points):
+        x, y, z = points.T
+        return np.column_stack([10.0 * x, 10.0 * y, z, np.ones(len(points))])
+
+    def pixels_per_unit_at(self, points):
+        return np.full(len(points), 10.0)
 
 
 def test_nearest_to_camera_wins_3d():
     near = {"id": "near", "position": (1.0, 1.0, 1.0), "radius": 0.5}
     far = {"id": "far", "position": (1.0, 1.0, 5.0), "radius": 0.5}
-    assert hit_test_3d(10.0, 10.0, [far, near], _flat_project, 10.0) == "near"
+    assert hit_test_3d(10.0, 10.0, [far, near], FlatViewport()) == "near"
 
 
 def test_empty_space_misses_3d():
     ball = {"id": "b", "position": (1.0, 1.0, 1.0), "radius": 0.5}
-    assert hit_test_3d(100.0, 100.0, [ball], _flat_project, 10.0) is None
+    assert hit_test_3d(100.0, 100.0, [ball], FlatViewport()) is None
 
 
 def test_box_uses_half_diagonal_3d():
     box = {"id": "b", "position": (1.0, 1.0, 1.0), "width": 2.0, "height": 2.0, "depth": 2.0}
-    assert hit_test_3d(10.0 + 17.0, 10.0, [box], _flat_project, 10.0) == "b"
-    assert hit_test_3d(10.0 + 18.0, 10.0, [box], _flat_project, 10.0) is None
+    assert hit_test_3d(10.0 + 17.0, 10.0, [box], FlatViewport()) == "b"
+    assert hit_test_3d(10.0 + 18.0, 10.0, [box], FlatViewport()) is None
 
 
 def test_small_entity_has_min_pixel_hit_3d():
     tiny = {"id": "t", "position": (1.0, 1.0, 1.0), "radius": 0.01}
-    assert hit_test_3d(10.0 + MIN_HIT_PX, 10.0, [tiny], _flat_project, 10.0) == "t"
-    assert hit_test_3d(10.0 + MIN_HIT_PX + 1.0, 10.0, [tiny], _flat_project, 10.0) is None
+    assert hit_test_3d(10.0 + MIN_HIT_PX, 10.0, [tiny], FlatViewport()) == "t"
+    assert hit_test_3d(10.0 + MIN_HIT_PX + 1.0, 10.0, [tiny], FlatViewport()) is None

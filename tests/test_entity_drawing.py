@@ -8,21 +8,27 @@ import numpy as np
 from kivy.graphics import ClearBuffers, ClearColor, Fbo
 
 from physics_sim import KivyRenderer
-from physics_sim.core import LayoutRegion
+from physics_sim.core import LayoutRegion, Viewport
 from physics_sim.textures import TEXTURE_STYLES, EntityTextures
 
 SIZE = (480, 360)
 
 
 def _renderer(dims=3, **textures):
-    return KivyRenderer(
-        LayoutRegion(0, 0, *SIZE),
-        12.0,
-        8.0,
-        sim_depth=6.0,
-        dimensions=dims,
-        textures=EntityTextures(**textures),
-    )
+    viewport = Viewport(LayoutRegion(0, 0, *SIZE), (12.0, 8.0, 6.0)[:dims])
+    return KivyRenderer(viewport, textures=EntityTextures(**textures))
+
+
+def _no_forces(points):
+    return {"vector_field": np.zeros_like(points), "overlays": []}
+
+
+def _render(renderer, entities):
+    renderer.render_frame(entities, _no_forces)
+
+
+def _on_screen(renderer, *place):
+    return renderer.viewport.to_screen(np.array(place))
 
 
 def _pixels(renderer):
@@ -30,10 +36,10 @@ def _pixels(renderer):
     with fbo:
         ClearColor(1, 1, 1, 1)
         ClearBuffers()
-    fbo.add(renderer.entities_group)
+    fbo.add(renderer.layers.entities)
     fbo.draw()
     pixels = np.frombuffer(fbo.pixels, dtype=np.uint8).reshape(SIZE[1], SIZE[0], 4).astype(int)
-    fbo.remove(renderer.entities_group)
+    fbo.remove(renderer.layers.entities)
     return pixels
 
 
@@ -80,10 +86,12 @@ FRAMES = {
 
 def _assert_same_as_fresh(renderer, data, label):
     fresh = _renderer()
-    fresh.camera_azimuth, fresh.camera_elevation = renderer.camera_azimuth, renderer.camera_elevation
-    fresh._update_camera_basis()
+    camera = renderer.viewport
+    fresh.viewport.azimuth = camera.azimuth
+    fresh.viewport.elevation = camera.elevation
+    fresh.viewport.orbit(0.0, 0.0)
     fresh.selected_entity_ids = renderer.selected_entity_ids
-    fresh.render_entities(data)
+    _render(fresh, data)
     difference = np.abs(_pixels(renderer) - _pixels(fresh)).max()
     assert difference == 0, (label, difference)
 
@@ -92,22 +100,22 @@ def check_every_frame_matches_a_fresh_renderer():
     renderer = _renderer()
     for before in FRAMES:
         for after in FRAMES:
-            renderer.render_entities(FRAMES[before])
-            renderer.render_entities(FRAMES[after])
+            _render(renderer, FRAMES[before])
+            _render(renderer, FRAMES[after])
             _assert_same_as_fresh(renderer, FRAMES[after], (before, after))
 
 
 def check_selection_is_updated():
     renderer = _renderer()
     frame = FRAMES["box behind"]
-    renderer.render_entities(frame)
+    _render(renderer, frame)
     plain = _pixels(renderer)
     renderer.selected_entity_ids = {"b1", "box1"}
-    renderer.render_entities(frame)
+    _render(renderer, frame)
     assert np.abs(_pixels(renderer) - plain).max() > 0
     _assert_same_as_fresh(renderer, frame, "selected")
     renderer.selected_entity_ids = set()
-    renderer.render_entities(frame)
+    _render(renderer, frame)
     assert np.abs(_pixels(renderer) - plain).max() == 0
 
 
@@ -115,17 +123,17 @@ def check_camera_move_updates_every_shape():
     renderer = _renderer()
     frame = FRAMES["box behind"]
     for elevation in (0.0, -0.9, 0.8):  # includes looking up from below the floor
-        renderer.render_entities(frame)
-        renderer.orbit_camera(1.1, elevation)
-        renderer.render_entities(frame)
+        _render(renderer, frame)
+        renderer.viewport.orbit(1.1, elevation)
+        _render(renderer, frame)
         _assert_same_as_fresh(renderer, frame, elevation)
 
 
 def check_color_change_is_drawn():
     renderer = _renderer()
-    renderer.render_entities(BALLS + FRAMES["two boxes"])
+    _render(renderer, BALLS + FRAMES["two boxes"])
     recolored = [dict(d, color=(250, 120, 5)) for d in BALLS + FRAMES["two boxes"]]
-    renderer.render_entities(recolored)
+    _render(renderer, recolored)
     _assert_same_as_fresh(renderer, recolored, "recolored")
 
 
@@ -133,9 +141,9 @@ def check_color_list_changed_in_place_is_drawn():
     color = [200, 40, 40]
     balls = [dict(b, color=color) for b in BALLS]
     renderer = _renderer()
-    renderer.render_entities(balls)
+    _render(renderer, balls)
     color[:] = [40, 40, 200]
-    renderer.render_entities(balls)
+    _render(renderer, balls)
     _assert_same_as_fresh(renderer, [dict(b, color=(40, 40, 200)) for b in BALLS], "in place")
 
 
@@ -148,21 +156,21 @@ def check_missing_color_is_drawn_gray():
 def check_switching_modes_clears_the_other_modes_shapes():
     flat = [{"id": "f", "render_type": "circle", "position": (4.0, 4.0), "radius": 1.0, "color": (9, 9, 200)}]
     renderer = _renderer()
-    renderer.render_entities(BALLS)
-    renderer.set_dimensions(2)
-    renderer.render_entities(flat)
+    _render(renderer, BALLS)
+    renderer.set_bounds((12.0, 8.0))
+    _render(renderer, flat)
     flat_only = _renderer(2)
-    flat_only.render_entities(flat)
+    _render(flat_only, flat)
     assert np.abs(_pixels(renderer) - _pixels(flat_only)).max() == 0
-    renderer.set_dimensions(3)
-    renderer.render_entities(BALLS)
+    renderer.set_bounds((12.0, 8.0, 6.0))
+    _render(renderer, BALLS)
     _assert_same_as_fresh(renderer, BALLS, "back to 3D")
 
 
 def _draw(data, dims=2, selected=(), **textures):
     renderer = _renderer(dims, **textures)
     renderer.selected_entity_ids = set(selected)
-    renderer.render_entities(data)
+    _render(renderer, data)
     return _pixels(renderer)[..., :3], renderer
 
 
@@ -210,10 +218,9 @@ def check_shapes_are_drawn_at_their_true_size():
             data = SCENE_2D[name]
             pixels, renderer = _draw([data], **{name: style})
             x, y = data["position"]
-            expected = (
-                renderer.physics_to_screen_x(x - half_w), renderer.physics_to_screen_x(x + half_w),
-                renderer.physics_to_screen_y(y - half_h), renderer.physics_to_screen_y(y + half_h),
-            )
+            left, bottom = _on_screen(renderer, x - half_w, y - half_h)
+            right, top = _on_screen(renderer, x + half_w, y + half_h)
+            expected = (left, right, bottom, top)
             drawn = _extent(pixels.min(axis=2) < 225)
             np.testing.assert_allclose(drawn, expected, atol=1.5, err_msg=f"{style} {name}")
 
@@ -240,18 +247,21 @@ def _assert_pattern_follows(dims, orientation, azimuth=0.0):
         "radius": 2.0, "color": color, "enable_rotation": True, "orientation": orientation,
     }
     renderer = _renderer(dims)
-    renderer.orbit_camera(azimuth, 0.0)
-    renderer.render_entities([data])
+    renderer.viewport.orbit(azimuth, 0.0)
+    _render(renderer, [data])
     pixels = _pixels(renderer)[..., :3]
+    viewport = renderer.viewport
     if dims == 2:
-        cx, cy = (renderer.physics_to_screen_x(6.0), renderer.physics_to_screen_y(4.0))
-        radius = 2.0 * renderer.scale
+        cx, cy = _on_screen(renderer, 6.0, 4.0)
+        radius = 2.0 * viewport.pixels_per_unit
         axes = np.eye(3)
         rotation = _rotation_matrix((0.0, 0.0, orientation))
     else:
-        cx, cy, _, factor = renderer.project_3d(*position)
-        radius = 2.0 * renderer._scale_3d * factor
-        axes = np.column_stack([renderer._cam_u, renderer._cam_v, renderer._cam_dir])
+        center = np.array(position)
+        cx, cy = viewport.to_screen(center)
+        radius = 2.0 * viewport.pixels_per_unit_at(center)
+        camera = viewport.camera
+        axes = np.column_stack([camera.right, camera.up, camera.towards_viewer])
         rotation = _rotation_matrix(orientation)
 
     signs, whiteness = [], []
@@ -284,8 +294,8 @@ def check_pattern_is_visible_on_any_color_and_style():
         for style in TEXTURE_STYLES:
             ball = _disc("b", 6.0, 4.0, r=2.0, color=color, enable_rotation=True, orientation=0.0)
             pixels, renderer = _draw([ball], rotating_ball=style)
-            cx, cy = int(renderer.physics_to_screen_x(6.0)), int(renderer.physics_to_screen_y(4.0))
-            d = int(0.45 * renderer.scale)
+            cx, cy = _on_screen(renderer, 6.0, 4.0).astype(int)
+            d = int(0.45 * renderer.viewport.pixels_per_unit)
             one, other = pixels[cy - d, cx + d].mean(), pixels[cy - d, cx - d].mean()
             assert abs(one - other) > 40, (color, style, one, other)
 
@@ -317,20 +327,11 @@ def check_selected_shapes_are_outlined_in_yellow():
                 assert (yellow > 30) == bool(selected), (dims, data["id"], selected, yellow)
 
 
-def check_projecting_many_points_matches_one_by_one():
-    renderer = _renderer()
-    points = np.random.default_rng(1).uniform(-60.0, 60.0, (40, 5, 3))
-    expected = [[renderer.project_3d(*p) for p in row] for row in points]
-    np.testing.assert_allclose(
-        renderer.project_points_3d(points), expected, rtol=1e-12, atol=1e-12
-    )
-
-
 def check_more_shapes_than_one_mesh_can_index():
     crowd = [_disc(f"b{i}", 2.0, 2.0, r=0.1) for i in range(20000)]
     last = _disc("last", 9.0, 6.0, color=(220, 30, 30))
     pixels, renderer = _draw([*crowd, last])
-    x, y = renderer.physics_to_screen_x(9.0), renderer.physics_to_screen_y(6.0)
+    x, y = _on_screen(renderer, 9.0, 6.0)
     r, g, b = pixels[int(y), int(x)]
     assert r > 120 and g < 90 and b < 90, (r, g, b)
 """

@@ -1,12 +1,16 @@
-"""The force field as the drawing code sees it."""
-
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
-# Returns {"vector_field": (n, d) array, "overlays": list} for points of shape (n, d)
-FieldSampler = Callable[[np.ndarray], dict[str, Any]]
+from .viewport import Viewport
+
+# Takes points of shape (n, d) and returns {"vector_field": (n, d), "overlays": [...]},
+# see PhysicsEngine.get_forces_render_data
+ForceSampler = Callable[[np.ndarray], dict[str, Any]]
+
+# Pixels between the points that decide which force counts as strong
+_REFERENCE_SPACING = {2: 62.0, 3: 100.0}
 
 
 def lattice(bounds: np.ndarray, spacing: float) -> np.ndarray:
@@ -17,16 +21,19 @@ def lattice(bounds: np.ndarray, spacing: float) -> np.ndarray:
 
 
 class ForceField:
-    """Force on a 1 kg ball at rest, at any point."""
+    """The force on a 1 kg ball at rest, at any point, as it is right now."""
 
-    def __init__(self, sample: FieldSampler, reference_points: np.ndarray):
+    def __init__(self, sample: ForceSampler, viewport: Viewport):
         self._sample = sample
-        data = sample(reference_points)
+        spacing = _REFERENCE_SPACING[viewport.dimensions] / viewport.pixels_per_unit
+        data = sample(lattice(viewport.bounds, spacing))
+        # Marks such as the center of a force, as given by Force.get_render_data
         self.overlays: list[dict[str, Any]] = data["overlays"]
         magnitudes = np.linalg.norm(self._clean(data["vector_field"]), axis=1)
         nonzero = magnitudes[magnitudes > 1e-9]
-        # The force drawn as "strong". A percentile, because some forces grow without
-        # limit towards their center and would make everything else look weak.
+        # The force drawn as "strong", in newtons, or 0 without any force. A percentile,
+        # because some forces grow without limit towards their center and would make
+        # everything else look weak.
         self.strong = float(np.percentile(nonzero, 95)) if len(nonzero) else 0.0
 
     @staticmethod
@@ -37,7 +44,7 @@ class ForceField:
         return self._clean(self._sample(points)["vector_field"])
 
     def directions_and_strengths(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Unit vectors and strengths. The strength is 0 where there is no force."""
+        """Unit vectors, and strengths limited to 1. Both are 0 where there is no force."""
         vectors = self.vectors(points)
         magnitudes = np.linalg.norm(vectors, axis=1)
         directions = vectors / np.maximum(magnitudes, 1e-12)[:, None]

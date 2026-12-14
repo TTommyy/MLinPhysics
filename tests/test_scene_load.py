@@ -31,7 +31,7 @@ def _sim(dims=2):
     sim.engine.add_entity(_ball(dims, "old", 2.0))
     sim.engine.add_force(LinearGravityForce())
     sim.force_manager_section.update_active_forces(sim.engine.get_forces())
-    sim._refresh_inventory()
+    sim.refresh_inventory()
     return sim
 
 
@@ -82,7 +82,7 @@ def check_full_load_replaces_everything():
     dialog = _load(sim, path)
     assert _ids(sim) == ["n1", "n2"]
     assert [type(f) for f in sim.engine.get_forces()] == [DragForce]
-    assert sim._simulation_time == 7.5
+    assert sim.simulation_time == 7.5
     assert not dialog.is_open
     assert sim.viewport_section.message_label.text == "Loaded full.pscene. Scene replaced. Paused."
 
@@ -101,9 +101,10 @@ def check_full_load_adopts_other_bounds():
     _load(sim, _file("full", bounds=(30.0, 10.0), x=25.0))
     renderer = sim.viewport_section.renderer
     assert sim.engine.bounds == (30.0, 10.0)
-    assert (renderer.sim_width, renderer.sim_height) == (30.0, 10.0)
+    assert renderer.viewport.bounds.tolist() == [30.0, 10.0]
     assert sim.engine.get_render_data()[0]["position"][0] == 25.0
-    assert renderer.scale == min(renderer.region.width / 30.0, renderer.region.height / 10.0)
+    region = renderer.viewport.region
+    assert renderer.viewport.pixels_per_unit == min(region.width / 30.0, region.height / 10.0)
 
 
 def check_bounds_survive_later_dimension_toggle():
@@ -119,7 +120,7 @@ def check_full_load_switches_dimensions():
     _load(sim, _file("full", dims=3, bounds=(14.0, 9.0, 7.0)))
     assert sim.engine.dimensions == 3
     assert sim.engine.bounds == (14.0, 9.0, 7.0)
-    assert sim.viewport_section.renderer.dimensions == 3
+    assert sim.viewport_section.renderer.viewport.dimensions == 3
     assert "3D" in sim.control_section.display_controls.dimension_button.text
     sim.on_update(1.0 / 60.0)
 
@@ -142,7 +143,7 @@ def check_full_load_clears_entity_editor():
 def check_full_load_turns_off_add_mode():
     sim = _sim()
     sim.control_section.placement_controls.set_add_mode(True)
-    sim._on_add_mode_toggle(True)
+    sim.set_add_mode(True)
     _load(sim, _file("full"))
     assert sim.add_mode is False
     assert sim.control_section.placement_controls.add_mode is False
@@ -150,12 +151,12 @@ def check_full_load_turns_off_add_mode():
 
 def check_merge_keeps_time_and_existing_state():
     sim = _sim()
-    sim._simulation_time = 3.0
+    sim.simulation_time = 3.0
     engine = sim.engine
     _load(sim, _file("partial", sim_time=99.0))
     assert sim.engine is engine
     assert _ids(sim) == ["n1", "n2", "old"]
-    assert sim._simulation_time == 3.0
+    assert sim.simulation_time == 3.0
     assert sim.engine.bounds == (12.0, 8.0)
 
 
@@ -277,8 +278,8 @@ def check_set_dimensions_still_clears_scene():
     assert sim.engine.dimensions == 3
     assert sim.engine.get_render_data() == []
     assert sim.engine.get_forces() == []
-    assert sim._simulation_time == 0.0
-    assert sim.viewport_section.renderer.dimensions == 3
+    assert sim.simulation_time == 0.0
+    assert sim.viewport_section.renderer.viewport.dimensions == 3
 
 
 def check_round_trip_through_real_save_flow():

@@ -4,8 +4,10 @@ import pytest
 from scene_ui_support import check_names, run_checks
 
 SCRIPT = r"""
-from physics_sim import KivyRenderer
+import numpy as np
+
 from physics_sim.core import LayoutRegion
+from physics_sim.scene.geometry import screen_positions
 from physics_sim.ui.sections import ViewportSection
 
 BALLS_2D = [
@@ -15,7 +17,7 @@ BALLS_2D = [
 
 
 def _viewport(dims=2):
-    return ViewportSection(LayoutRegion(0, 0, 640, 480), 12.0, 8.0, sim_depth=6.0, dimensions=dims)
+    return ViewportSection(LayoutRegion(0, 0, 640, 480), (12.0, 8.0, 6.0)[:dims])
 
 
 def _recording(viewport):
@@ -33,20 +35,14 @@ def _recording(viewport):
 
 
 def _group_size(viewport):
-    return len(viewport.renderer.selection_group.children)
+    return len(viewport.renderer.layers.selection.children)
 
 
-def check_screen_positions_match_projection_2d():
-    renderer = _viewport().renderer
-    result = renderer.entity_screen_positions(BALLS_2D[:1])
-    assert result == [("a", renderer.physics_to_screen_x(2.0), renderer.physics_to_screen_y(2.0))]
-
-
-def check_screen_positions_match_projection_3d():
-    renderer = _viewport(3).renderer
-    data = [{"id": "a", "position": (2.0, 3.0, 4.0)}]
-    sx, sy, _, _ = renderer.project_3d(2.0, 3.0, 4.0)
-    assert renderer.entity_screen_positions(data) == [("a", sx, sy)]
+def check_screen_positions_match_the_viewport():
+    for dims, place in ((2, (2.0, 2.0)), (3, (2.0, 3.0, 4.0))):
+        viewport = _viewport(dims).renderer.viewport
+        expected = ("a", *viewport.to_screen(np.array(place)).tolist())
+        assert screen_positions([{"id": "a", "position": place}], viewport) == [expected]
 
 
 def check_short_press_is_click():
@@ -145,13 +141,13 @@ def check_right_button_still_orbits_in_selection_3d():
     viewport = _viewport(3)
     viewport.selection_mode = True
     calls = _recording(viewport)
-    before = viewport.renderer.camera_azimuth
+    before = viewport.renderer.viewport.azimuth
     touch = FakeTouch(100, 100, button="right")
     viewport.on_touch_down(touch)
     touch.move(150, 100)
     viewport.on_touch_move(touch)
     viewport.on_touch_up(touch)
-    assert viewport.renderer.camera_azimuth != before
+    assert viewport.renderer.viewport.azimuth != before
     assert calls["circle"] == []
     assert calls["click"] == []
 
@@ -167,11 +163,11 @@ def check_selecting_border_toggles():
 def check_border_survives_while_circle_clears():
     renderer = _viewport().renderer
     renderer.set_selecting(True)
-    with_border = len(renderer.selection_group.children)
+    with_border = len(renderer.layers.selection.children)
     renderer.show_selection_circle(50.0, 50.0, 20.0)
-    assert len(renderer.selection_group.children) > with_border
+    assert len(renderer.layers.selection.children) > with_border
     renderer.clear_selection_circle()
-    assert len(renderer.selection_group.children) == with_border
+    assert len(renderer.layers.selection.children) == with_border
 
 
 def check_right_click_leaves_no_red_dot():

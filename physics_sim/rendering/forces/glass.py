@@ -9,9 +9,9 @@ import numpy as np
 from kivy.graphics.texture import Texture
 from numba import njit
 
-from ._force_field import ForceField
-from ._quad_mesh import CORNERS, QuadMesh
-from ._strength_colors import RAMP_GLSL, ramp
+from physics_sim.core import Camera, ForceField, Viewport
+from physics_sim.rendering.shared.quad_mesh import CORNERS, QuadMesh
+from physics_sim.rendering.shared.strength_colors import RAMP_GLSL, ramp
 
 # Field samples along x, y and z. The slices along z are tiled in one texture.
 SAMPLES = (40, 28, 24)
@@ -141,6 +141,10 @@ for _name, _value in {
     _FRAGMENT_SHADER = _FRAGMENT_SHADER.replace(f"@{_name}@", str(_value))
 
 
+def _axes(camera: Camera) -> np.ndarray:
+    return np.stack([camera.right, camera.up, camera.forward])
+
+
 class GlassVolume:
     def __init__(self):
         nx, ny, _ = SAMPLES
@@ -156,8 +160,8 @@ class GlassVolume:
         self._mesh.clear()
         self._strengths = None
 
-    def update(self, renderer, field: ForceField) -> None:
-        box = renderer.sim_bounds
+    def update(self, viewport: Viewport, field: ForceField) -> None:
+        box = viewport.bounds
         axes = [(np.arange(n) + 0.5) * size / n for n, size in zip(SAMPLES, box)]
         z, y, x = np.meshgrid(*axes[::-1], indexing="ij")
         points = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
@@ -167,25 +171,24 @@ class GlassVolume:
         self._fill_texture(strengths, box)
 
         self._box = box
-        self._camera = np.stack([renderer._cam_u, renderer._cam_v, renderer._cam_w])
-        self._camera_distance = renderer._cam_dist
+        self._camera = viewport.camera
         # From the upper left and towards the viewer, like the light on the balls
-        light = np.array([-0.45, 0.62, -0.64]) @ self._camera
+        light = np.array([-0.45, 0.62, -0.64]) @ _axes(viewport.camera)
         self._mesh.set_uniforms(
-            camera_right=self._camera[0],
-            camera_up=self._camera[1],
-            camera_forward=self._camera[2],
-            camera_distance=self._camera_distance,
+            camera_right=viewport.camera.right,
+            camera_up=viewport.camera.up,
+            camera_forward=viewport.camera.forward,
+            camera_distance=viewport.camera.distance,
             box=box,
             light=light / np.linalg.norm(light),
         )
-        left, right, bottom, top = renderer._projected_box_bounds
+        left, right, bottom, top = viewport.box_on_screen
         middle = np.array([left + right, bottom + top]) / 2.0
         half = np.array([right - left, top - bottom]) / 2.0
         quad = self._mesh.new_quads(1)
         quad["position"] = middle + CORNERS * half
-        screen_center = (renderer.region.center_x, renderer.region.center_y)
-        quad["sight"] = (quad["position"] - screen_center) / renderer.pixels_per_unit
+        screen_center = (viewport.region.center_x, viewport.region.center_y)
+        quad["sight"] = (quad["position"] - screen_center) / viewport.pixels_per_unit
         self._mesh.draw(quad)
 
     def _fill_texture(self, strengths: np.ndarray, box: np.ndarray) -> None:
@@ -209,12 +212,17 @@ class GlassVolume:
             pixels[rows * ny :, :, channel] = tiled(np.round((part / length + 1.0) * 127.5))
         self._texture.blit_buffer(pixels.tobytes(), colorfmt="rgba", bufferfmt="ubyte")
 
-    def glass_over(self, points: np.ndarray) -> np.ndarray | None:
+    def tint_at(self, points: np.ndarray) -> np.ndarray | None:
         """Color and opacity of the glass between the viewer and each point, (n, 4)."""
         if self._strengths is None:
             return None
         return _glass_over(
-            points, self._strengths, self._box, self._camera, self._camera_distance, _RAMP
+            points,
+            self._strengths,
+            self._box,
+            _axes(self._camera),
+            self._camera.distance,
+            _RAMP,
         )
 
 

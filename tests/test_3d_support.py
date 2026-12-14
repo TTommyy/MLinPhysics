@@ -901,20 +901,23 @@ from physics_sim import (
     SimulationConfig,
     Simulator,
 )
-from physics_sim.core import LayoutRegion
+from physics_sim.core import LayoutRegion, Viewport
 
 # Standalone KivyRenderer 2D & 3D test
-r = KivyRenderer(LayoutRegion(0, 0, 640, 480), 12.0, 8.0, sim_depth=6.0, dimensions=2)
-assert r.dimensions == 2
-r.set_dimensions(3, 12.0, 8.0, 6.0)
-assert r.dimensions == 3
-r.render_grid()
-r.render_entities([
+def no_forces(points):
+    return {"vector_field": np.zeros_like(points), "overlays": []}
+
+
+r = KivyRenderer(Viewport(LayoutRegion(0, 0, 640, 480), (12.0, 8.0)))
+assert r.viewport.dimensions == 2
+r.set_bounds((12.0, 8.0, 6.0))
+assert r.viewport.dimensions == 3
+r.render_frame([
     {"id": "1", "type": "BALL", "render_type": "sphere", "position": (2.0, 3.0, 4.0), "radius": 0.5, "color": (255, 0, 0), "enable_rotation": True, "orientation": (0.1, 0.2, 0.3)},
     {"id": "2", "type": "RECTANGLE_OBSTACLE", "render_type": "box", "position": (6.0, 4.0, 2.0), "width": 2.0, "height": 1.0, "depth": 1.5, "color": (100, 100, 100)},
     {"id": "3", "type": "CIRCLE_OBSTACLE", "render_type": "sphere_static", "position": (8.0, 5.0, 3.0), "radius": 0.8, "color": (80, 80, 80)},
-])
-assert len(r.entities_group.children) > 0
+], no_forces)
+assert len(r.layers.entities.children) > 0
 
 # Simulator 2D/3D UI toggle contract
 cfg = SimulationConfig(screen_width=900, screen_height=650, sim_width=12.0, sim_height=8.0, sim_depth=6.0)
@@ -930,7 +933,7 @@ assert len(sim.engine.get_forces()) == 1
 # Toggle UI 2D -> 3D: removes all entities and forces, switches rendering to 3D
 sim.control_section.display_controls._toggle_dimension()
 assert sim.engine.dimensions == 3
-assert sim.viewport_section.renderer.dimensions == 3
+assert sim.viewport_section.renderer.viewport.dimensions == 3
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
 assert "3D" in sim.control_section.display_controls.dimension_button.text
@@ -944,7 +947,7 @@ assert len(sim.engine.get_render_data()) == 1
 # Toggle UI 3D -> 2D: removes all entities and forces, switches rendering to 2D
 sim.control_section.display_controls._toggle_dimension()
 assert sim.engine.dimensions == 2
-assert sim.viewport_section.renderer.dimensions == 2
+assert sim.viewport_section.renderer.viewport.dimensions == 2
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
 assert "2D" in sim.control_section.display_controls.dimension_button.text

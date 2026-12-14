@@ -92,6 +92,7 @@ Tangential damping at contact surface between entities.
 **f_impulse = friction_coeff * |normal_impulse| * tangent_direction**
 
 Tangential impulse magnitude scales with normal collision strength.
+It is never more than what stops the sliding, so friction can't push a ball backwards.
 
 ---
 

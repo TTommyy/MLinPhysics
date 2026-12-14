@@ -96,7 +96,8 @@ class CollisionSolver:
         rot_j = store.enable_rotation[bj]
         any_rot = rot_i | rot_j
 
-        # 1) Pairs where rotation is disabled on both balls: preserve exact non-rotational behavior
+        # 1) Pairs where rotation is disabled on both balls: friction at most stops the
+        # sliding. Balls with several contacts share that limit between them.
         nr_mask = ~any_rot
         if np.any(nr_mask):
             bi_nr = bi[nr_mask]
@@ -117,7 +118,12 @@ class CollisionSolver:
                     store.friction_coeffs[bi_nr[t_mask]]
                     + store.friction_coeffs[bj_nr[t_mask]]
                 ) * 0.5
-                f_imp = (mu * np.abs(js_nr[t_mask]))[:, None] * t
+                inv_mass_nr = 1.0 / mi_nr[t_mask] + 1.0 / mj_nr[t_mask]
+                stopping = tan_norm[t_mask] / inv_mass_nr
+                contacts = np.bincount(np.concatenate([bi_nr[t_mask], bj_nr[t_mask]]))
+                stopping /= np.maximum(contacts[bi_nr[t_mask]], contacts[bj_nr[t_mask]])
+                f_mag = np.minimum(mu * np.abs(js_nr[t_mask]), stopping)
+                f_imp = f_mag[:, None] * t
                 np.add.at(
                     store.velocities,
                     bi_nr[t_mask],
@@ -234,7 +240,8 @@ class CollisionSolver:
 
         rot_b = store.enable_rotation[bi_sel]
 
-        # 1) Non-rotating balls: preserve exact existing friction behavior
+        # 1) Non-rotating balls: friction at most stops the sliding. Balls with several
+        # contacts share that limit between them.
         nr_mask = ~rot_b
         if np.any(nr_mask):
             bi_nr = bi_sel[nr_mask]
@@ -252,7 +259,9 @@ class CollisionSolver:
                     store.friction_coeffs[bi_nr[tmask]]
                     + store.friction_coeffs[oi_nr[tmask]]
                 ) * 0.5
-                f_imp = (mu * jn_om_nr[tmask])[:, None] * t
+                contacts = np.bincount(bi_nr[tmask])[bi_nr[tmask]]
+                stopping = tan_speed[tmask] / contacts
+                f_imp = np.minimum(mu * jn_om_nr[tmask], stopping)[:, None] * t
                 np.add.at(store.velocities, bi_nr[tmask], -f_imp)
 
         # 2) Rotating balls: standard rigid contact friction driving contact slip toward zero

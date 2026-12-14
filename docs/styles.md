@@ -10,13 +10,14 @@ In code, use the config instead:
 
 ```python
 SimulationConfig(
-    view=ViewStyles(grid="dots", forces="heat"),
+    view=ViewStyles(grid="dots", forces="heat", trails="fade"),
+    trails=TrailSettings(fade_seconds=8.0),
     textures=EntityTextures(ball="glossy"),
 )
 ```
 
-Any grid works with any force style and any texture. An unknown name is logged and the
-default is used.
+Any grid works with any force style, any trail style and any texture. An unknown name or a
+wrong number is logged and the default is used.
 
 # Grid
 `MLINPHYSICS_GRID_STYLE`. Press `G` to show or hide it.
@@ -39,6 +40,26 @@ default is used.
 Forces are drawn as they are in each frame, for a 1 kg ball at rest. That leaves out drag,
 which only acts on moving balls. The legend in the upper right corner shows the strength:
 its dark end stands for the force written next to it, or more.
+
+# Trails
+`MLINPHYSICS_TRAIL_STYLE` is the style at the start. The `Trail style` button in the Control
+Panel switches it while the app runs. Press `T` to show the trails of all balls, of chosen
+ones, or none.
+
+| | 2D | 3D |
+|---|---|---|
+| `line` (default): the whole path | ![](./image/trails_line_2d.png) | ![](./image/trails_line_3d.png) |
+| `dots`: one dot every few steps, so they are farther apart where the ball was faster | ![](./image/trails_dots_2d.png) | ![](./image/trails_dots_3d.png) |
+| `fade`: the last seconds, fainter with age | ![](./image/trails_fade_2d.png) | ![](./image/trails_fade_3d.png) |
+
+A trail has the color of its ball, darker if it would be hard to see on white.
+
+| Variable | Default | |
+|----------|---------|---|
+| `MLINPHYSICS_TRAIL_DOT_STEPS` | 6 | Steps between two dots |
+| `MLINPHYSICS_TRAIL_FADE_SECONDS` | 4 | Length of the fading tail, in simulated time |
+| `MLINPHYSICS_TRAIL_MEMORY_MB` | 256 | Memory for the recorded paths, shown or not. Above it, the oldest part is forgotten. The default is enough for 1,000 balls for about 9 minutes at 1x in 2D, and 6 in 3D |
+| `MLINPHYSICS_TRAIL_MAX_PIECES` | 500000 | Most pieces drawn, the newest ones. A piece is the path of one ball in one step. While they are shown, 500,000 take about 500 MB of memory and 100 MB on the graphics card |
 
 # Textures
 Each kind of entity has its own setting:

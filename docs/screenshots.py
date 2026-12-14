@@ -40,14 +40,22 @@ from physics_sim import (  # noqa: E402
     Simulator,
     VortexForce,
 )
-from physics_sim.core import LayoutRegion, Viewport  # noqa: E402
+from physics_sim.core import LayoutRegion, ShownTrails, Viewport  # noqa: E402
+from physics_sim.simulation.trail_recorder import TrailRecorder  # noqa: E402
 from physics_sim.textures import TEXTURE_STYLES, EntityTextures  # noqa: E402
-from physics_sim.view_styles import FORCE_STYLES, GRID_STYLES, ViewStyles  # noqa: E402
+from physics_sim.view_styles import (  # noqa: E402
+    FORCE_STYLES,
+    GRID_STYLES,
+    TRAIL_STYLES,
+    ViewStyles,
+)
 
 IMAGES = Path(__file__).parent / "image"
 COLORS = [(214, 64, 69), (245, 166, 35), (46, 160, 110), (52, 120, 212), (240, 240, 245)]
 STYLE_SIZE = (900, 520)
 STYLE_BOUNDS = (14.0, 8.0, 7.0)
+TRAIL_STEPS = 600
+TIMESTEP = 1.0 / 60.0
 APP_WIDTH = 1800  # pixels of the screenshot of the whole app
 SECONDS_BEFORE_SCREENSHOT = 8.0
 
@@ -92,12 +100,26 @@ def add_entities(engine: NumpyPhysicsEngine, balls: int, speed: float = 0.0) -> 
 
 
 # ------------------------------------------------------------------ styles
+def record_trails(engine: NumpyPhysicsEngine) -> ShownTrails:
+    """Run the scene for a while, and show the trails of all balls."""
+    recorder = TrailRecorder(memory_limit=256_000_000)
+    before = engine.get_ball_states()
+    for _ in range(TRAIL_STEPS):
+        engine.step(TIMESTEP)
+        after = engine.get_ball_states()
+        recorder.record(before, after)
+        before = after
+    colors = {data["id"]: data["color"] for data in engine.get_render_data()}
+    return ShownTrails(recorder, colors, recorder.step, TIMESTEP)
+
+
 def save_style(
     name: str,
     dims: int,
     view: ViewStyles | None = None,
     textures: EntityTextures | None = None,
     show_forces: bool = False,
+    show_trails: bool = False,
 ) -> None:
     """Draw one scene without the rest of the app."""
     engine = NumpyPhysicsEngine(bounds=STYLE_BOUNDS[:dims])
@@ -105,6 +127,7 @@ def save_style(
     middle = np.array(engine.bounds) / 2
     engine.add_force(CentralGravityForce(center=middle * (0.5, 1.2, 1.1)[:dims]))
     engine.add_force(VortexForce(center=middle * (1.4, 1.0, 1.0)[:dims]))
+    trails = record_trails(engine) if show_trails else None
 
     seconds = iter(np.arange(0.0, 60.0, 1.0 / 60.0))
     viewport = Viewport(LayoutRegion(0, 0, *STYLE_SIZE), engine.bounds)
@@ -113,7 +136,7 @@ def save_style(
     renderer = KivyRenderer(viewport, textures, view, clock=lambda: float(next(seconds)))
     renderer.show_forces = show_forces
     for _ in range(90):  # so that streaks have their full length
-        renderer.render_frame(engine.get_render_data(), engine.get_forces_render_data)
+        renderer.render_frame(engine.get_render_data(), engine.get_forces_render_data, trails)
 
     canvas = Fbo(size=STYLE_SIZE, with_stencilbuffer=True)
     with canvas:
@@ -132,6 +155,8 @@ def save_styles() -> None:
             save_style(f"grid_{style}", dims, view=ViewStyles(grid=style))
         for style in FORCE_STYLES:
             save_style(f"forces_{style}", dims, view=ViewStyles(forces=style), show_forces=True)
+        for style in TRAIL_STYLES:
+            save_style(f"trails_{style}", dims, view=ViewStyles(trails=style), show_trails=True)
         for style in TEXTURE_STYLES:
             save_style(f"texture_{style}", dims, textures=EntityTextures(*[style] * 4))
 

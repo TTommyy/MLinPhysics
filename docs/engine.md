@@ -11,6 +11,7 @@ engine that implements them. `physics_sim/engines/numpy_engine` is the one there
 | `PhysicsEngine` | Everything the app can ask of an engine: entities, forces, running, data for drawing and the panels, scenes |
 | `Force` | One force or constraint. The engine asks it for vectors or new positions |
 | `Entity` | A ball or an obstacle, as it is added and edited |
+| `BallStates` | Where all balls are at one moment |
 | `SceneData`, `ForceRecord`, `ImportReport` | What an engine exports and imports. How that is stored in files is up to `physics_sim/scene` |
 
 `NumpyPhysicsEngine` creates the parts and decides what each one does when:
@@ -34,7 +35,7 @@ flowchart TD
 | `Boundaries` | Keeps balls inside the walls |
 | `Broadphase` | Finds pairs that may touch, with the BVH in `bvh.py` |
 | `CollisionSolver` | Pushes touching entities apart and changes their velocities |
-| `DataExport` | Describes entities for drawing and for the panels |
+| `DataExport` | Describes entities for drawing and for the panels, and reads where the balls are |
 | `Energy` | Adds up kinetic and potential energy |
 | `SceneIO` | Exports and imports scenes |
 
@@ -58,6 +59,17 @@ Rules that keep the parts independent:
 4. Apply the **constraints**, then set velocities from how far each entity really moved.
 5. Put balls that are outside the **walls** back.
 6. Find the pairs that may touch, and resolve the **collisions**.
+
+# Speed and trails
+Both are outside the engine, in `physics_sim/simulation`, so they work with any engine and
+can't change the physics:
+- **Speed** is how many steps run per frame. `SimClock` decides that. Every step has the same
+  `dt`, so a scene plays out the same at 1/16x and at 16x.
+- **Drawing between steps** (`blending.py`) and **recording trails** (`TrailRecorder`) need to
+  know where the balls were before and after a step. The simulator asks the engine with
+  `get_ball_states()`, which returns ids, positions and orientations as copies.
+
+`get_ball_states()` is called after every step, so it has to be fast.
 
 # Adding a force
 A force is a class that returns one vector per entity:

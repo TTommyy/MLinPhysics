@@ -204,8 +204,9 @@ for 2D and 3D, and the shader only multiplies by it. It must agree with `to_scre
 | 500,000 | 5.6 ms |
 | 1,000,000 | 10.3 ms |
 
-Sending 500,000 pieces at once takes about 20 ms, so changing the choice may cost one or two
-frames. 500,000 pieces take about 100 MB on the card, only while they are shown.
+Sending 500,000 pieces at once takes 82-120 ms for that frame, so changing what is shown can
+cost 5 to 7 frames at that size. 500,000 pieces take about 500 MB of main memory and 100 MB on
+the card, only while they are shown.
 
 ## Settings
 

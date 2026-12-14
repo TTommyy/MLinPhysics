@@ -6,36 +6,43 @@ In 3D, with the `heat` force style:
 
 # ViewPort (center)
 - Main view on the simulation, in 2D or 3D
-- `G` shows the grid, and `F` the force field with a legend for its strength
+- `G` shows the grid, `F` the force field with a legend for its strength, and `T` the trails
 
 ![View](./image/viewport.png)
 
 # Control Panel (Left)
 ![View](./image/control_panel.png)
 
+The controls scroll. Object Placement and Scene are below Status.
+
 ## Controls
 - 2D or 3D
 - Grid
 - Forces
-- Entities: hides balls, obstacles and shadows (`E`). They are drawn anyway in Add Mode and while selecting a scene, and a hidden ball can still be clicked while paused.
-- Trails: the paths of balls. `OFF`, `ALL`, or `CHOSEN` for the balls whose Trail button is on (`T`).
-  - Paths are always recorded, so a trail that is turned on late still shows the past.
-  - Balls have a `Trail: ON` / `Trail: OFF` button on their card in the Inventory, and in the Entity Editor when you edit them. Turning one on while Trails is `OFF` switches to `CHOSEN`.
-  - With `ALL` these buttons are disabled. Your choice comes back with `CHOSEN`.
-- Trail style: `LINE` is the whole path, `DOTS` one dot every few steps, and `FADE` the last seconds, fainter with age
-- Clear Trails: forgets the paths so far. Switching 2D/3D and loading a full scene do too, but a scene can bring its own (see [Scenes](#scenes)).
+- Entities: balls, obstacles and shadows. Hidden ones are still drawn in Add Mode and while
+  selecting a scene, and can be clicked while paused.
+- Trails: the paths of `ALL` balls, or of the `CHOSEN` ones. See [Trails](#trails).
+- Trail style: `LINE`, `DOTS` or `FADE`. See [Styles](./styles.md#trails) for pictures.
+- Clear Trails: forgets the paths so far
 - Pause
-- Speed: a bar with nine stops from 1/16x to 16x. It works while paused, and pausing doesn't change it.
+- Speed: nine stops from 1/16x to 16x. 1x is real time. It only changes how fast you see
+  the simulation, not what happens in it. It can be changed while paused.
 
-## Debugs
+## Status
 - FPS
-- Speed: `Speed: 16x`, or `Speed: 9.3x of 16x` when the computer can't keep up
-- Entitys count
+- Speed: the chosen one, for example `Speed: 16x`, or `Speed: 9.3x of 16x` when the computer
+  can't keep up
+- Mode: running, adding, editing or selecting
+- Number of entities of each type
+
+## Object Placement and Scene
+- Add Mode, and the type of entity to add
+- Save and load. See [Scenes](#scenes).
 
 ## Entity Editor
 - Add Entity / Edit Parameters
 - Place them by click on ViewPort
-- `Trail` shows the path of the ball you edit
+- `Trail` shows the path of the ball you edit. See [Trails](#trails).
 
 # Force Manager (Top Center)
 
@@ -52,7 +59,21 @@ In 3D, with the `heat` force style:
 # Inventory Panel (Right)
 ![View](./image/inventory_panel.png)
 - Allows to see paramenters of all entities in simulation.
-- `Trail` on a ball's card shows its path. Cards don't have it while selecting a scene, because a click selects the card.
+- `Trail` on a ball's card shows its path. See [Trails](#trails).
+
+# Trails
+The path of every ball is always recorded, so a trail that you turn on late still shows the
+past. There is a limit, after which the oldest part is forgotten. See
+[Styles](./styles.md#trails) to change it.
+
+To choose balls, use the `Trail` button on a ball's card in the Inventory, or in the Entity
+Editor while you edit it:
+- Turning one on while Trails is `OFF` switches to `CHOSEN`.
+- With `ALL`, these buttons are disabled. Your choice comes back with `CHOSEN`.
+- Cards don't have the button while you select a scene, because a click selects the card.
+
+`Clear Trails`, switching 2D/3D and loading a full scene forget all paths. Scene files can
+have their own.
 
 # Scenes
 Scene files use the `.pscene` extension. The Scene group in the Control Panel has three
@@ -112,8 +133,8 @@ panel shows Entities while you select a partial scene.
 to `.env`, edit it, and start the app with `uv run --env-file .env main.py`.
 
 # Styles
-The grid, the force field and the entities can each be drawn in different styles. See
-[Styles](./styles.md) for pictures of all of them and how to choose.
+The grid, the force field, the trails and the entities can each be drawn in different
+styles. See [Styles](./styles.md) for pictures of all of them and how to choose.
 
 # Framework
 The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):

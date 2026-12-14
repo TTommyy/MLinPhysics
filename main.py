@@ -29,6 +29,7 @@ def main():
     # Create engine
     engine = NumpyPhysicsEngine(
         bounds=(config.sim_width, config.sim_height),
+        wall_friction=config.wall_friction,
     )
     # Add forces to numpy engine
     # engine.add_force(LinearGravityForce())

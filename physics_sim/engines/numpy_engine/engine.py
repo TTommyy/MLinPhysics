@@ -26,8 +26,9 @@ class NumpyPhysicsEngine(PhysicsEngine):
         self,
         bounds: tuple[float, ...],
         friction_enabled: bool = True,
+        wall_friction: bool = True,
     ):
-        super().__init__(bounds, friction_enabled=friction_enabled)
+        super().__init__(bounds, friction_enabled, wall_friction)
         self._paused: bool = False
         self._store = EntityStore(self.dimensions)
         self._force_system = ForceSystem(self._store)
@@ -66,7 +67,9 @@ class NumpyPhysicsEngine(PhysicsEngine):
         self._integrator.move(dt_val, dyn)
         self._constraints.apply(self.forces, previous, dt_val, dyn)
 
-        self._boundaries.resolve(self.bounds)
+        self._boundaries.resolve(
+            self.bounds, self.friction_enabled and self.wall_friction
+        )
         pairs = self._broadphase.find_pairs(self.bounds)
         self._collisions.resolve(pairs, self.friction_enabled)
 

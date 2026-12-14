@@ -19,11 +19,14 @@ class PhysicsEngine(ABC):
         self,
         bounds: tuple[float, ...],
         friction_enabled: bool = True,
+        wall_friction: bool = True,
     ):
+        """``wall_friction`` only matters while ``friction_enabled`` is true."""
         validated_bounds = validate_bounds(bounds)
         self.bounds: tuple[float, ...] = validated_bounds
         self._dimensions: int = len(validated_bounds)
         self.friction_enabled = friction_enabled
+        self.wall_friction = wall_friction
         self.forces: list[Force] = []
 
     @property
@@ -34,8 +37,15 @@ class PhysicsEngine(ABC):
     def create_empty(
         self, bounds: tuple[float, ...], friction_enabled: bool = True
     ) -> PhysicsEngine:
-        """A new engine of the same kind, without entities and forces, not paused."""
-        return type(self)(bounds, friction_enabled=friction_enabled)
+        """A new engine of the same kind, without entities and forces, not paused.
+
+        It keeps ``wall_friction``.
+        """
+        return type(self)(
+            bounds,
+            friction_enabled=friction_enabled,
+            wall_friction=self.wall_friction,
+        )
 
     @abstractmethod
     def add_entity(self, entity: Entity) -> None:

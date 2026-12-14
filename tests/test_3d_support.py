@@ -502,8 +502,8 @@ def test_ball_rotation_disabled_does_not_alter_computations():
 
 
 def test_orientation_integration_and_boundary_invariance_2d_and_3d():
-    # 2D boundary hit must not alter angular_velocity
-    eng2 = NumpyPhysicsEngine(bounds=(5.0, 5.0))
+    # 2D boundary hit without friction must not alter angular_velocity
+    eng2 = NumpyPhysicsEngine(bounds=(5.0, 5.0), wall_friction=False)
     b2 = Ball(
         position=np.array([0.6, 2.5]),
         velocity=np.array([-10.0, 3.0]),
@@ -521,8 +521,8 @@ def test_orientation_integration_and_boundary_invariance_2d_and_3d():
     assert math.isclose(eb2.angular_velocity, 4.0)
     assert math.isclose(eb2.orientation, 1.0 + 4.0 * 10 * dt, rel_tol=1e-12)
 
-    # 3D boundary hits on all 3 axes must not alter angular_velocity
-    eng3 = NumpyPhysicsEngine(bounds=(4.0, 4.0, 4.0))
+    # 3D boundary hits without friction on all 3 axes must not alter angular_velocity
+    eng3 = NumpyPhysicsEngine(bounds=(4.0, 4.0, 4.0), wall_friction=False)
     omega3 = np.array([1.5, -2.5, 3.5], dtype=np.float64)
     orient0 = np.array([0.2, -0.4, 0.6], dtype=np.float64)
     b3 = Ball(

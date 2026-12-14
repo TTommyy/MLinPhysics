@@ -440,8 +440,8 @@ def test_ball_ball_impact_induces_spin_2d() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_world_boundary_leaves_spin_unchanged_2d() -> None:
-    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0))
+def test_world_boundary_without_friction_leaves_spin_unchanged_2d() -> None:
+    engine = NumpyPhysicsEngine(bounds=(10.0, 10.0), wall_friction=False)
     engine.add_entity(
         Ball(
             position=np.array([9.8, 5.0]),

@@ -114,7 +114,7 @@ def test_constraints_set_velocities_from_the_distance_moved(dims):
 @pytest.mark.parametrize("dims", (2, 3))
 def test_boundaries_put_balls_back_inside(dims):
     store = _store(dims, _ball(dims, "a", x=0.2, vx=-2.0, restitution=0.5))
-    Boundaries(store).resolve(BOUNDS[:dims])
+    Boundaries(store).resolve(BOUNDS[:dims], friction_enabled=False)
     assert (store.positions[0, 0], store.velocities[0, 0]) == (0.5, 1.0)
 
 

@@ -84,7 +84,8 @@ Tangential damping at contact surface between entities.
 
 - **Ball-Ball**: Average friction of both balls (f_avg = (f₁ + f₂) / 2)
 - **Ball-Obstacle**: Average friction of ball and obstacle
-- **Boundary**: No friction (see [Boundary Collisions](#boundary-collisions))
+- **Boundary**: Uses ball's friction coefficient, unless it is switched off (see
+  [Boundary Collisions](#boundary-collisions))
 
 ## Impulse Calculation
 
@@ -101,11 +102,19 @@ Tangential impulse magnitude scales with normal collision strength.
 - Detect when ball radius extends past a wall
 - Separate ball back inside boundary
 - Apply restitution to normal component of velocity
-- No friction: the tangential component and the rotation of the ball don't change
+- Friction slows down the point of the ball that touches the wall. It is at most the ball's
+  friction coefficient times the normal impulse, and never more than what stops that point
+  - Balls with rotation start to spin, until they roll without sliding
+  - Balls without rotation slow down, until they stop
 
-**Planned:** how walls behave should be configurable, for example their friction and
-bounciness. Today there is no setting for walls. To get a surface with friction, use a
-rectangle obstacle.
+Friction of walls is on by default. To switch it off, set it in the config:
+
+```python
+SimulationConfig(wall_friction=False)
+```
+
+`main.py` gives this setting to the engine. The app keeps it when you switch between 2D and 3D
+or load a scene. It isn't saved in scene files.
 
 ## Ball-Ball Collisions
 

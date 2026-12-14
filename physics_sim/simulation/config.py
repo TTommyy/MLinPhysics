@@ -25,6 +25,7 @@ class SimulationConfig:
     sim_height: float = 8
     sim_depth: float = 8
     timestep: float = 1.0 / 60.0
+    wall_friction: bool = True
 
     # Debug settings
     show_debug_info: bool = True

@@ -1,22 +1,9 @@
 import numpy as np
 
 from .constants import EPS
+from .contact import omega_cross_r, r_cross_j
 from .entity_store import EntityStore
 from .types import EntityType
-
-
-def _omega_cross_r(omega: np.ndarray, r_vec: np.ndarray, d: int) -> np.ndarray:
-    """Compute omega x r in 2D (scalar omega along Z) or 3D (3-vector omega)."""
-    if d == 2:
-        return np.stack([-omega * r_vec[:, 1], omega * r_vec[:, 0]], axis=1)
-    return np.cross(omega, r_vec)
-
-
-def _r_cross_j(r_vec: np.ndarray, j_vec: np.ndarray, d: int) -> np.ndarray:
-    """Compute r x J in 2D (returns scalar Z-component) or 3D (returns 3-vector)."""
-    if d == 2:
-        return r_vec[:, 0] * j_vec[:, 1] - r_vec[:, 1] * j_vec[:, 0]
-    return np.cross(r_vec, j_vec)
 
 
 class CollisionSolver:
@@ -165,8 +152,8 @@ class CollisionSolver:
                 omega_i = np.where(roti_r[:, None], store.angular_velocities[bi_r], 0.0)
                 omega_j = np.where(rotj_r[:, None], store.angular_velocities[bj_r], 0.0)
 
-            v_ci = store.velocities[bi_r] + _omega_cross_r(omega_i, r_vec_i, d)
-            v_cj = store.velocities[bj_r] + _omega_cross_r(omega_j, r_vec_j, d)
+            v_ci = store.velocities[bi_r] + omega_cross_r(omega_i, r_vec_i, d)
+            v_cj = store.velocities[bj_r] + omega_cross_r(omega_j, r_vec_j, d)
             rel_c = v_ci - v_cj
             v_tan = rel_c - np.sum(rel_c * n_r, axis=1)[:, None] * n_r
             tan_norm = np.linalg.norm(v_tan, axis=1)
@@ -204,14 +191,14 @@ class CollisionSolver:
                 np.add.at(store.velocities, bj_t, -jt_vec / mj_t[:, None])
 
                 if np.any(roti_t):
-                    torque_i = _r_cross_j(r_vec_i_t, jt_vec, d)
+                    torque_i = r_cross_j(r_vec_i_t, jt_vec, d)
                     d_omega_i = (
                         torque_i * inv_I_i if d == 2 else torque_i * inv_I_i[:, None]
                     )
                     np.add.at(store.angular_velocities, bi_t, d_omega_i)
 
                 if np.any(rotj_t):
-                    torque_j = _r_cross_j(r_vec_j_t, -jt_vec, d)
+                    torque_j = r_cross_j(r_vec_j_t, -jt_vec, d)
                     d_omega_j = (
                         torque_j * inv_I_j if d == 2 else torque_j * inv_I_j[:, None]
                     )
@@ -279,7 +266,7 @@ class CollisionSolver:
 
             r_vec_b = -rb_r[:, None] * n_r
             omega_b = store.angular_velocities[bi_r]
-            v_cb = store.velocities[bi_r] + _omega_cross_r(omega_b, r_vec_b, d)
+            v_cb = store.velocities[bi_r] + omega_cross_r(omega_b, r_vec_b, d)
             v_tan = v_cb - np.sum(v_cb * n_r, axis=1)[:, None] * n_r
             tan_norm = np.linalg.norm(v_tan, axis=1)
             tmask = tan_norm > EPS
@@ -300,7 +287,7 @@ class CollisionSolver:
                 jt_vec = -jt_mag[:, None] * t
 
                 np.add.at(store.velocities, bi_t, jt_vec / mb_t[:, None])
-                torque_b = _r_cross_j(r_vec_b_t, jt_vec, d)
+                torque_b = r_cross_j(r_vec_b_t, jt_vec, d)
                 d_omega_b = (
                     torque_b * inv_I_b if d == 2 else torque_b * inv_I_b[:, None]
                 )

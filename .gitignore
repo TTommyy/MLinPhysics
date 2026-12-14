@@ -26,6 +26,9 @@ env/
 ENV/
 .venv
 
+# Local settings, see env.example
+.env
+
 # IDE
 .vscode/
 .idea/

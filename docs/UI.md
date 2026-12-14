@@ -81,6 +81,31 @@ The first line shows when that save or load happened, and the last shows when th
 was saved. Click the scene line to expand or collapse the breakdown by type. The
 panel shows Entities while you select a partial scene.
 
+# Settings
+`env.example` lists every environment variable the app reads, with its default. Copy it
+to `.env`, edit it, and start the app with `uv run --env-file .env main.py`.
+
+# Textures
+Each kind of entity has its own texture style, set with an environment variable:
+
+| Variable | Applies to |
+|----------|------------|
+| `MLINPHYSICS_BALL_TEXTURE` | Balls without rotation |
+| `MLINPHYSICS_ROTATING_BALL_TEXTURE` | Balls with rotation enabled |
+| `MLINPHYSICS_CIRCLE_TEXTURE` | Circle obstacles (spheres in 3D) |
+| `MLINPHYSICS_RECTANGLE_TEXTURE` | Rectangle obstacles (boxes in 3D) |
+
+The styles are `flat`, `matte` (the default), `glossy` and `glass`. For example:
+
+```
+MLINPHYSICS_BALL_TEXTURE=glossy MLINPHYSICS_RECTANGLE_TEXTURE=flat uv run main.py
+```
+
+In code, pass `SimulationConfig(textures=EntityTextures(ball="glossy"))`.
+
+Balls with rotation enabled also get a two-tone pattern that turns with them, whatever
+their style.
+
 # Framework
 The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
 - `physics_sim/simulation/simulator.py` - `Simulator` (a `kivy.app.App`) owns the
@@ -88,6 +113,8 @@ The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
   engine and the panels.
 - `physics_sim/rendering/kivy_renderer.py` - `KivyRenderer` draws the grid,
   force field/overlays and entities with Kivy canvas instructions.
+- `physics_sim/rendering/_entity_batch.py` - draws all entities together with one
+  shader. The texture styles it uses are defined in `physics_sim/textures.py`.
 - `physics_sim/ui/sections/*` - one Kivy widget per panel. The viewport is a
   `StencilView`, so simulation drawing never paints over other panels. Panels with
   potentially long content (controls, entity editor, force editor, inventory cards)

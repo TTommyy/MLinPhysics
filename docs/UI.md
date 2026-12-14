@@ -1,16 +1,23 @@
 
-![View](./image/UI.png)
+![The app in 2D](./image/UI.png)
+
+In 3D, with the `heat` force style:
+![The app in 3D](./image/UI_3d.png)
 
 # ViewPort (center)
-- Main view on the simulation
+- Main view on the simulation, in 2D or 3D
+- `G` shows the grid, and `F` the force field with a legend for its strength
+
 ![View](./image/viewport.png)
 
 # Control Panel (Left)
 ![View](./image/control_panel.png)
 
 ## Controls
+- 2D or 3D
+- Grid
+- Forces
 - Pause
-- Display Grid
 
 ## Debugs
 - FPS
@@ -85,58 +92,17 @@ panel shows Entities while you select a partial scene.
 `env.example` lists every environment variable the app reads, with its default. Copy it
 to `.env`, edit it, and start the app with `uv run --env-file .env main.py`.
 
-# Grid and forces
-Both have a style, set with an environment variable or with
-`SimulationConfig(view=ViewStyles(grid="dots", forces="heat"))`.
-
-| `MLINPHYSICS_GRID_STYLE` | |
-|--------|---|
-| `ruled` (default) | Fine, medium and strong lines, like engineering paper |
-| `dots` | Dots where lines would cross |
-| `minimal` | A few thin lines |
-
-| `MLINPHYSICS_FORCES_STYLE` | |
-|--------|---|
-| `flow` (default) | Streaks that move along the force, faster where it is stronger |
-| `arrows` | Arrows, longer and darker where the force is stronger |
-| `heat` | Strength as color with contour lines in 2D, and as nested glass shells in 3D. Small arrows show the direction |
-
-Forces are drawn as they are in each frame, for a 1 kg ball at rest. That leaves out
-drag, which only acts on moving balls. The legend in the upper right corner shows the
-strength: the force at its dark end, or more.
-
-# Textures
-Each kind of entity has its own texture style, set with an environment variable:
-
-| Variable | Applies to |
-|----------|------------|
-| `MLINPHYSICS_BALL_TEXTURE` | Balls without rotation |
-| `MLINPHYSICS_ROTATING_BALL_TEXTURE` | Balls with rotation enabled |
-| `MLINPHYSICS_CIRCLE_TEXTURE` | Circle obstacles (spheres in 3D) |
-| `MLINPHYSICS_RECTANGLE_TEXTURE` | Rectangle obstacles (boxes in 3D) |
-
-The styles are `flat`, `matte` (the default), `glossy` and `glass`. For example:
-
-```
-MLINPHYSICS_BALL_TEXTURE=glossy MLINPHYSICS_RECTANGLE_TEXTURE=flat uv run main.py
-```
-
-In code, pass `SimulationConfig(textures=EntityTextures(ball="glossy"))`.
-
-Balls with rotation enabled also get a two-tone pattern that turns with them, whatever
-their style.
+# Styles
+The grid, the force field and the entities can each be drawn in different styles. See
+[Styles](./styles.md) for pictures of all of them and how to choose.
 
 # Framework
 The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
 - `physics_sim/simulation/simulator.py` - `Simulator` (a `kivy.app.App`) owns the
   update loop (`kivy.clock.Clock`), input handling and data flow between the
   engine and the panels.
-- `physics_sim/rendering/kivy_renderer.py` - `KivyRenderer` draws the grid,
-  force field/overlays and entities with Kivy canvas instructions.
-- `physics_sim/rendering/_force_flow.py`, `_force_arrows.py` and `_force_heat.py` - one
-  force style each. `_force_glass.py` is the 3D part of `heat`.
-- `physics_sim/rendering/_entity_batch.py` - draws all entities together with one
-  shader. The texture styles it uses are defined in `physics_sim/textures.py`.
+- `physics_sim/rendering/` - draws the simulation in the viewport. See
+  [Rendering](./rendering.md) for how it is built.
 - `physics_sim/ui/sections/*` - one Kivy widget per panel. The viewport is a
   `StencilView`, so simulation drawing never paints over other panels. Panels with
   potentially long content (controls, entity editor, force editor, inventory cards)

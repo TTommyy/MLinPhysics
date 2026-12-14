@@ -9,7 +9,8 @@ from physics_sim.core import Force
 
 class ForceMixinAttrs(Protocol):
     _dimensions: int
-    _applied_forces: list[list[tuple[str, np.ndarray]]]
+    _applied_forces: list[tuple[str, np.ndarray]]
+    _force_rows: np.ndarray
     forces: list[Force]
     _positions: np.ndarray
     _velocities: np.ndarray
@@ -49,10 +50,6 @@ class ForceMixin(ForceMixinAttrs):
                     f"expected (0, {d})"
                 )
 
-    def _clear_applied_forces(self, n: int) -> None:
-        for i in range(n):
-            self._applied_forces[i].clear()
-
     def _apply_forces(self, dt: float, dyn: np.ndarray, n: int) -> None:
         d = self._dimensions
         pos_dyn = self._positions[:n][dyn]
@@ -62,6 +59,10 @@ class ForceMixin(ForceMixinAttrs):
         cs_dyn = self._cross_sections[:n][dyn]
         et_dyn = self._entity_types[:n][dyn]
         n_dyn = pos_dyn.shape[0]
+
+        self._applied_forces = []
+        self._force_rows[:n] = -1
+        self._force_rows[:n][dyn] = np.arange(n_dyn)
 
         for force in self.forces:
             force_vectors = force.apply_force(
@@ -83,7 +84,4 @@ class ForceMixin(ForceMixinAttrs):
                 )
             masses_reshaped = mass_dyn[:, np.newaxis]
             self._accelerations[:n][dyn] += force_vectors / masses_reshaped
-
-            dyn_indices = np.where(dyn)[0]
-            for i, entity_idx in enumerate(dyn_indices):
-                self._applied_forces[entity_idx].append((force.name, force_vectors[i]))
+            self._applied_forces.append((force.name, force_vectors))

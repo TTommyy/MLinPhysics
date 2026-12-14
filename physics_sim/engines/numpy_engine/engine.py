@@ -78,7 +78,6 @@ class NumpyPhysicsEngine(
         self._prev_positions = self._positions[:n][dyn].copy()
 
         self._reset_accelerations(dyn, n)
-        self._clear_applied_forces(n)
         self._apply_forces(dt_val, dyn, n)
         self._integrate_euler(dt_val, dyn, n)
         self._apply_constraints(dt_val, dyn, n)

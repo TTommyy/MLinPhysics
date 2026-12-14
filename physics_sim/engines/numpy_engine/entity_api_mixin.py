@@ -43,7 +43,8 @@ class EntityApiAttrs(Protocol):
     _angular_velocities: np.ndarray
     _orientations: np.ndarray
     _type_properties: dict[EntityType, dict[str, np.ndarray | list]]
-    _applied_forces: list[list[tuple[str, np.ndarray]]]
+    _applied_forces: list[tuple[str, np.ndarray]]
+    _force_rows: np.ndarray
 
     def _grow_arrays(self) -> None: ...
 
@@ -151,7 +152,7 @@ class EntityApiMixin(EntityApiAttrs):
         idx = self._n_entities
         self._write_validated_entity(etype, validated, idx)
         self._accelerations[idx] = 0.0
-        self._applied_forces[idx].clear()
+        self._force_rows[idx] = -1
         self._entity_ids[idx] = entity_id
         self._id_to_index[entity_id] = idx
         self._n_entities += 1
@@ -249,16 +250,14 @@ class EntityApiMixin(EntityApiAttrs):
             self._entity_ids[idx] = moved_id
             if moved_id is not None:
                 self._id_to_index[moved_id] = idx
-            self._applied_forces[idx] = list(self._applied_forces[last_idx])
+            self._force_rows[idx] = self._force_rows[last_idx]
         self._entity_ids[last_idx] = None
-        self._applied_forces[last_idx] = []
         del self._id_to_index[entity_id]
         self._n_entities -= 1
 
     def clear(self) -> None:
-        for i in range(self._n_entities):
-            self._applied_forces[i].clear()
-            self._entity_ids[i] = None
+        self._applied_forces = []
+        self._entity_ids = [None] * self._capacity
         self._n_entities = 0
         self._id_to_index.clear()
 

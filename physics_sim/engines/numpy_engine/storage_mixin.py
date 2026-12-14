@@ -66,9 +66,10 @@ class StorageMixin:
         self._entity_ids: list[str | None] = [None] * self._capacity
         self._id_to_index: dict[str, int] = {}
 
-        self._applied_forces: list[list[tuple[str, np.ndarray]]] = [
-            [] for _ in range(self._capacity)
-        ]
+        # Forces of the last step as (name, vectors), with one row per dynamic entity
+        # of that step. ``_force_rows`` has each entity's row, or -1 if it has none.
+        self._applied_forces: list[tuple[str, np.ndarray]] = []
+        self._force_rows: np.ndarray = np.full(self._capacity, -1, dtype=np.int64)
 
     def _grow_arrays(self, min_additional: int = 1) -> None:
         new_capacity = max(self._capacity * 2, self._capacity + min_additional)
@@ -88,6 +89,7 @@ class StorageMixin:
         self._drag_coeffs = _resize_zero(self._drag_coeffs, new_capacity)
         self._cross_sections = _resize_zero(self._cross_sections, new_capacity)
         self._friction_coeffs = _resize_zero(self._friction_coeffs, new_capacity)
+        self._force_rows = _resize_zero(self._force_rows, new_capacity)
 
         self._enable_rotation = _resize_zero(self._enable_rotation, new_capacity)
         self._angular_velocities = _resize_zero(self._angular_velocities, ang_shape)
@@ -101,6 +103,5 @@ class StorageMixin:
                     props[key].extend([None] * (new_capacity - self._capacity))
 
         self._entity_ids.extend([None] * (new_capacity - self._capacity))
-        self._applied_forces.extend([[] for _ in range(new_capacity - self._capacity)])
 
         self._capacity = new_capacity

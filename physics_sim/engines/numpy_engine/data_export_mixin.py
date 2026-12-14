@@ -1,5 +1,3 @@
-import math
-
 import numpy as np
 
 from .types import EntityType
@@ -73,11 +71,13 @@ class DataExportMixin:
             self._enable_rotation[rows].tolist(),
             to_python(self._angular_velocities[rows]),
             to_python(self._orientations[rows]),
+            self._applied_forces_of(rows),
         )
         data: list[dict] = []
         for (
             i, etype, mass, position, velocity, speed, acceleration,
             radius, restitution, rotation_enabled, angular_velocity, orientation,
+            applied_forces,
         ) in columns:  # fmt: skip
             entry: dict = {
                 "id": self._entity_ids[i],
@@ -87,10 +87,7 @@ class DataExportMixin:
                 "velocity": velocity,
                 "speed": speed,
                 "acceleration": acceleration,
-                "applied_forces": [
-                    _applied_force_entry(name, vec)
-                    for name, vec in self._applied_forces[i]
-                ],
+                "applied_forces": applied_forces,
             }
             if etype == EntityType.BALL:
                 entry["radius"] = radius
@@ -100,6 +97,22 @@ class DataExportMixin:
                 entry["orientation"] = orientation
             data.append(entry)
         return data
+
+    def _applied_forces_of(self, rows: np.ndarray) -> list[list[dict]]:
+        """Forces of the last step on each of the given entities."""
+        forces: list[list[dict]] = [[] for _ in rows]
+        force_rows = self._force_rows[rows]
+        # Entities added since the last step have no forces yet
+        has_forces = np.flatnonzero(force_rows >= 0)
+        for name, all_vectors in self._applied_forces:
+            vectors = all_vectors[force_rows[has_forces]]
+            for i, vector, magnitude in zip(
+                has_forces.tolist(),
+                to_python(vectors),
+                np.linalg.norm(vectors, axis=1).tolist(),
+            ):
+                forces[i].append({"name": name, "vector": vector, "magnitude": magnitude})
+        return forces
 
     def get_entity_counts_by_type(self) -> dict[str, int]:
         """Number of entities of each type, in the order the types first appear."""
@@ -111,8 +124,3 @@ class DataExportMixin:
             TYPE_NAMES[etype]: count
             for etype, count in zip(types[order].tolist(), counts[order].tolist())
         }
-
-
-def _applied_force_entry(name: str, vec: np.ndarray) -> dict:
-    vector = tuple(vec.tolist())
-    return {"name": name, "vector": vector, "magnitude": math.hypot(*vector)}

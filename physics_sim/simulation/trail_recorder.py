@@ -70,23 +70,25 @@ class TrailRecorder(TrailHistory):
 
     # ------------------------------------------------------------------ scene files
     def saved_blocks(self, ids: Iterable[str]) -> list[SavedTrailBlock]:
-        """What was recorded of these balls, without blocks that have none of them."""
+        """What was recorded of these balls, without blocks that have none of them.
+
+        Places that aren't finite are left out, which splits the trails of their balls.
+        """
         wanted = set(ids)
         saved = []
         for block in self.blocks():
             columns = [i for i, ball_id in enumerate(block.ids) if ball_id in wanted]
             if columns:
-                saved.append(
-                    SavedTrailBlock(
-                        self._step - block.first_step,
-                        [block.ids[i] for i in columns],
-                        block.positions[:, columns],
-                    )
+                whole = SavedTrailBlock(
+                    self._step - block.first_step,
+                    [block.ids[i] for i in columns],
+                    block.positions[:, columns],
                 )
+                saved += [whole] if np.isfinite(whole.positions).all() else _finite_parts(whole)
         return saved
 
     def saved_size(self, ids: Iterable[str]) -> int:
-        """Bytes of the positions in ``saved_blocks``."""
+        """Bytes of the positions in ``saved_blocks``, or more if some aren't finite."""
         wanted = set(ids)
         return sum(
             block.positions[:, 0].nbytes * sum(ball_id in wanted for ball_id in block.ids)
@@ -156,3 +158,26 @@ class TrailRecorder(TrailHistory):
     def _drop_oldest(self) -> None:
         while self._finished and self.size() > self._memory_limit:
             del self._finished[0]
+
+
+def _finite_parts(block: SavedTrailBlock) -> list[SavedTrailBlock]:
+    """One block of the balls that are always finite, and one per finite part of each other."""
+    finite = np.isfinite(block.positions).all(axis=2)
+    always = finite.all(axis=0)
+    parts = []
+    if always.any():
+        ids = [ball_id for ball_id, kept in zip(block.ids, always) if kept]
+        parts.append(SavedTrailBlock(block.steps_ago, ids, block.positions[:, always]))
+    for column in np.flatnonzero(~always):
+        # Where finite rows start and end
+        edges = np.flatnonzero(np.diff(finite[:, column], prepend=False, append=False))
+        for first, end in edges.reshape(-1, 2).tolist():
+            if end - first >= 2:
+                parts.append(
+                    SavedTrailBlock(
+                        block.steps_ago - first,
+                        [block.ids[column]],
+                        block.positions[first:end, [column]],
+                    )
+                )
+    return parts

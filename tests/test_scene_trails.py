@@ -350,6 +350,46 @@ def check_damaged_trails_change_nothing():
         assert state() == before
 
 
+def check_place_beyond_float32():
+    for dims in (2, 3):
+        for save in (_save_full, lambda sim: _save_partial(sim, ["a", "b", "box"])):
+            sim = _sim(dims)
+            _run(sim, 10)
+            sim.pause()
+            sim._load_entity_into_editor("a")
+            editor = sim.control_section.entity_editor
+            editor.editor_vector_fields["position"].text = "1e39, 2" + ", 2" * (dims - 2)
+            editor.save_button.dispatch("on_release")
+            assert sim.engine.get_ball_states().positions[0, 0] == 1e39
+            _go_on(sim, 3)
+            recorded = {name: _path(sim, name) for name in "ab"}
+            assert any(not np.isfinite(piece[1]).all() for piece in recorded["a"])
+            path = save(sim)
+
+            other = _sim(dims, balls=[])
+            assert not _load(other, path).is_open, other.scene.dialog.message_label.text
+            assert set(other.engine.get_ball_states().ids) == {"a", "b"}
+            assert _path(other, "b") == recorded["b"] and len(recorded["b"]) == 13
+            finite = [p for p in recorded["a"] if np.isfinite(p[1:]).all()]
+            assert _path(other, "a") == finite and len(finite) == 12
+
+
+def check_trail_from_long_ago():
+    # Files can claim anything up to the limit, and must still be drawn and saved again
+    source = _sim()
+    _run(source, 5)
+    path = _save_full(source)
+    scene = read_scene(path)
+    scene.trails.blocks[0].steps_ago = 2**53
+    scene.trails.mode = "all"
+    write_scene(path, scene)
+    sim = _sim()
+    assert not _load(sim, path).is_open
+    sim.on_draw()
+    _go_on(sim, 3)
+    assert not _load(_sim(), _save_full(sim)).is_open
+
+
 def check_nothing_is_drawn_twice_after_a_merge():
     source = _sim(balls=[("n", 3.0)])
     _run(source, 290)

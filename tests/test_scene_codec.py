@@ -1,8 +1,10 @@
 """Reading and writing .pscene files."""
 
+import io
 import os
 import stat
 import sys
+import zipfile
 
 import numpy as np
 import pytest
@@ -341,6 +343,8 @@ TRAIL_MUTATIONS = {
     "unknown_chosen": _set("trails/chosen", np.array(["ball0003"])),
     "chosen_obstacle": _set("trails/chosen", np.array(["ball0001", "circ0001"])),
     "ends_after_the_save": _set("trails/0/steps_ago", np.array(3)),
+    "began_too_long_ago": _set("trails/0/steps_ago", np.array(2**53 + 1)),
+    "began_as_long_ago_as_possible": _set("trails/0/steps_ago", np.array(2**63 - 1)),
     "unknown_mode": _set("trails/mode", np.array("some")),
     "missing_mode": _drop("trails/mode"),
 }
@@ -376,6 +380,103 @@ def test_trail_that_ends_at_the_save_is_valid(tmp_path):
     _write_with_trails(path)
     _rewrite(path, _set("trails/0/steps_ago", np.array(4)))
     assert read_scene(path).trails.blocks[0].steps_ago == 4
+
+
+def test_the_longest_time_can_be_saved_again(tmp_path):
+    path = tmp_path / "a.pscene"
+    scene = make_scene(2)
+    scene.trails = make_trails(2)
+    for steps_ago in (2**53, 2**53 + 1):
+        scene.trails.blocks[0].steps_ago = steps_ago
+        write_scene(path, scene)
+        assert read_scene(path).trails.blocks[0].steps_ago == 2**53
+
+
+def _huge_array() -> bytes:
+    """A header that claims 2**45 rows, without the rows."""
+    content = io.BytesIO()
+    header = {"descr": "<f4", "fortran_order": False, "shape": (2**45,)}
+    np.lib.format.write_array_header_1_0(content, header)
+    return content.getvalue()
+
+
+def _impossible_array() -> bytes:
+    """A header with more rows than NumPy can count."""
+    return _huge_array().replace(str(2**45).encode(), str(2**70).encode())
+
+
+DAMAGED_CONTENTS = {
+    "not_an_array": lambda: b"1",
+    "huge": _huge_array,
+    "impossible": _impossible_array,
+}
+
+
+def _replace_entry(path, key, content):
+    with zipfile.ZipFile(path) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    assert f"{key}.npy" in entries
+    entries[f"{key}.npy"] = content
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+
+
+with_damaged_contents = pytest.mark.parametrize("content", sorted(DAMAGED_CONTENTS))
+
+
+@with_damaged_contents
+@pytest.mark.parametrize(
+    "key",
+    [
+        "trails/count",
+        "trails/chosen",
+        "trails/0/positions",
+        "meta/format_version",
+        "meta/author",
+        "entities/order",
+        "entities/ball/id",
+        "entities/ball/position",
+        "forces/0/param/center",
+    ],
+)
+def test_damaged_entries_raise_scene_file_error(tmp_path, key, content):
+    path = tmp_path / "a.pscene"
+    _write_with_trails(path)
+    _replace_entry(path, key, DAMAGED_CONTENTS[content]())
+    with pytest.raises(SceneFileError, match="isn't a valid scene file"):
+        read_scene(path)
+
+
+@with_damaged_contents
+@pytest.mark.parametrize("key", ["meta/format_version", "entities/order", "forces/count"])
+def test_summary_with_damaged_entries_raises_scene_file_error(tmp_path, key, content):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    _replace_entry(path, key, DAMAGED_CONTENTS[content]())
+    with pytest.raises(SceneFileError, match="isn't a valid scene file"):
+        read_scene_summary(path)
+
+
+@pytest.mark.parametrize("read", [read_scene, read_scene_summary])
+def test_damaged_array_instead_of_an_archive_raises(tmp_path, read):
+    path = tmp_path / "a.pscene"
+    for content in (_huge_array(), _impossible_array()):
+        path.write_bytes(content)
+        with pytest.raises(SceneFileError):
+            read(path)
+
+
+@pytest.mark.parametrize("read", [read_scene, read_scene_summary])
+@pytest.mark.parametrize(
+    "key, value", [("meta/format_version", np.array(np.inf)), ("entities/order", np.array("a"))]
+)
+def test_wrong_numbers_and_shapes_raise_scene_file_error(tmp_path, read, key, value):
+    path = tmp_path / "a.pscene"
+    write_scene(path, make_scene(2))
+    _rewrite(path, _set(key, value))
+    with pytest.raises(SceneFileError):
+        read(path)
 
 
 def test_not_a_zip_raises(tmp_path):

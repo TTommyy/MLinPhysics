@@ -2,8 +2,6 @@
 
 import os
 import tempfile
-import zipfile
-import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -24,16 +22,10 @@ from .model import (
 )
 from .trail_choice import TRAIL_MODES
 
-_READ_ERRORS = (
-    OSError,
-    ValueError,
-    TypeError,
-    KeyError,
-    EOFError,
-    zipfile.BadZipFile,
-    zlib.error,
-)
+# What wrong values in a file lead to. _Archive raises ValueError for what can't be read.
+_READ_ERRORS = (ValueError, TypeError, LookupError, OverflowError, MemoryError)
 _DEFAULT_MODE = 0o644
+_MAX_STEPS_AGO = 2**53  # drawing needs steps that fit into a float
 
 _FLOAT_SCALAR_COLUMNS = frozenset({
     "radius",
@@ -90,7 +82,7 @@ def _trails_to_arrays(trails: SavedTrails) -> dict[str, np.ndarray]:
     if trails.mode is not None:
         arrays["trails/mode"] = np.array(trails.mode)
     for i, block in enumerate(trails.blocks):
-        arrays[f"trails/{i}/steps_ago"] = np.array(block.steps_ago)
+        arrays[f"trails/{i}/steps_ago"] = np.array(min(block.steps_ago, _MAX_STEPS_AGO))
         arrays[f"trails/{i}/ids"] = np.array(block.ids, dtype=np.str_)
         arrays[f"trails/{i}/positions"] = block.positions
     return arrays
@@ -119,11 +111,35 @@ def write_scene(path: str | Path, scene: SceneData) -> None:
 
 
 # ---------------------------------------------------------------------- reading
-def _open_archive(path: str | Path):
-    data = np.load(path, allow_pickle=False)
-    if not isinstance(data, np.lib.npyio.NpzFile):
-        raise ValueError("not a scene archive")
-    return data
+class _Archive:
+    """The arrays in a file. Raises ``ValueError`` for whatever can't be read as one.
+
+    Damaged files make NumPy raise almost anything, or return bytes instead of an array.
+    """
+
+    def __init__(self, path: str | Path):
+        try:
+            self._data = np.load(path, allow_pickle=False)
+        except Exception as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(self._data, np.lib.npyio.NpzFile):
+            raise ValueError("not a scene archive")
+        self.files: list[str] = self._data.files
+
+    def __enter__(self) -> "_Archive":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._data.close()
+
+    def __getitem__(self, key: str) -> np.ndarray:
+        try:
+            value = self._data[key]
+        except Exception as exc:
+            raise ValueError(f"can't read {key}: {exc}") from exc
+        if not isinstance(value, np.ndarray):
+            raise ValueError(f"{key} isn't an array")
+        return value
 
 
 def _check_header(data) -> tuple[str, int]:
@@ -285,6 +301,8 @@ def _read_trail_block(data, name: str, dimensions: int, balls: set[str]) -> Save
     steps_ago = _read_integer(data, f"{name}/steps_ago")
     if steps_ago < rows - 1:
         raise ValueError(f"{name} ends after the scene was saved")
+    if steps_ago > _MAX_STEPS_AGO:
+        raise ValueError(f"{name} began too long ago")
     return SavedTrailBlock(steps_ago, ids, positions)
 
 
@@ -318,7 +336,7 @@ def _read_trails(data, scene: SceneData) -> SavedTrails | None:
 def read_scene(path: str | Path) -> SceneData:
     name = Path(path).name
     try:
-        with _open_archive(path) as data:
+        with _Archive(path) as data:
             kind, dimensions = _check_header(data)
             bounds = validate_bounds(data["meta/bounds"])
             if len(bounds) != dimensions:
@@ -351,7 +369,7 @@ def read_scene_summary(path: str | Path) -> SceneSummary:
     """Read just enough to describe a file, for listing it in a dialog."""
     name = Path(path).name
     try:
-        with _open_archive(path) as data:
+        with _Archive(path) as data:
             kind, dimensions = _check_header(data)
             return SceneSummary(
                 kind=kind,

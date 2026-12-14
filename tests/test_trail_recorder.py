@@ -449,3 +449,56 @@ def test_keys_are_in_order_and_not_used_again():
     assert keys == sorted(set(keys)) and len(keys) == 5
     assert min(keys) > max(key for _, key in before)
     assert all(block.key == key for block, key in before)
+
+
+def placed_pieces(recorder, ball_id):
+    """Pieces of one ball with their step, counted from now."""
+    return sorted(
+        (block.first_step + row - recorder.step, tuple(points[row]), tuple(points[row + 1]))
+        for block in recorder.blocks()
+        if ball_id in block.ids
+        for points in [block.positions[:, block.ids.index(ball_id)]]
+        for row in range(len(points) - 1)
+    )
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("dims", [2, 3])
+@pytest.mark.parametrize(
+    "bad, parts",
+    [
+        # bad rows of some balls, and the parts (first row, rows) that are left of them
+        ({"b1": [0]}, {"b1": [(1, 9)]}),
+        ({"b1": [4]}, {"b1": [(0, 4), (5, 5)]}),
+        ({"b1": [9]}, {"b1": [(0, 9)]}),
+        ({"b1": [0, 5, 9]}, {"b1": [(1, 4), (6, 3)]}),
+        ({"b1": [1, 3, 8]}, {"b1": [(4, 4)]}),  # single rows have no pieces
+        ({"b1": list(range(10))}, {"b1": []}),
+        ({"b0": [2], "b2": [7]}, {"b0": [(0, 2), (3, 7)], "b2": [(0, 7), (8, 2)]}),
+        ({"b0": [0], "b1": [4], "b2": [9]}, {"b0": [(1, 9)], "b1": [(0, 4), (5, 5)], "b2": [(0, 9)]}),
+    ],
+)
+def test_places_that_are_not_finite_are_not_saved(dims, value, bad, parts):
+    positions = np.random.default_rng(3).random((10, 3, dims), dtype=np.float32)
+    for ball_id, rows in bad.items():
+        positions[rows, int(ball_id[1]), dims - 1] = value  # one coordinate is enough
+    source = TrailRecorder(BIG)
+    source.load([SavedTrailBlock(12, list(IDS), positions)], IDS)
+    run(make_engine(2, balls=0), source, 5)
+
+    saved = source.saved_blocks(IDS)
+    assert all(np.isfinite(block.positions).all() for block in saved)
+    whole = [ball_id for ball_id in IDS if ball_id not in bad]
+    expected = [(17, whole, 10)] if whole else []
+    expected += [
+        (17 - first, [ball_id], rows) for ball_id in bad for first, rows in parts[ball_id]
+    ]
+    assert [(b.steps_ago, b.ids, len(b.positions)) for b in saved] == expected
+    assert source.saved_size(IDS) >= sum(block.positions.nbytes for block in saved)
+
+    target = TrailRecorder(BIG)
+    target.load(saved, IDS)
+    for ball_id in IDS:
+        finite = [p for p in placed_pieces(source, ball_id) if np.isfinite(p[1:]).all()]
+        assert placed_pieces(target, ball_id) == finite
+        assert len(finite) == sum(rows - 1 for _, rows in parts.get(ball_id, [(0, 10)]))

@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from physics_sim.textures import EntityTextures
+from physics_sim.trail_settings import TrailSettings
 from physics_sim.view_styles import ViewStyles
 
 
@@ -14,6 +15,7 @@ class SimulationConfig:
     window_title: str = "Simulator"
     textures: EntityTextures = field(default_factory=EntityTextures.from_env)
     view: ViewStyles = field(default_factory=ViewStyles.from_env)
+    trails: TrailSettings = field(default_factory=TrailSettings.from_env)
 
     # Layout percentages
     control_panel_width_pct: float = 0.20

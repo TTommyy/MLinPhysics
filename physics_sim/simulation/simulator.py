@@ -15,6 +15,7 @@ from physics_sim.simulation.blending import blend
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
 from physics_sim.simulation.sim_clock import SimClock
+from physics_sim.simulation.style_controller import StyleController
 from physics_sim.simulation.trail_controller import TrailController
 from physics_sim.speeds import SPEEDS
 from physics_sim.ui import EntitySelector
@@ -96,6 +97,7 @@ class Simulator(App):
         self._setup_callbacks()
         self.scene = SceneController(self)
         self.trails = TrailController(self)
+        self.styles = StyleController(self)
 
         self.add_mode = False
 
@@ -146,18 +148,18 @@ class Simulator(App):
 
     def _setup_callbacks(self):
         placement = self.control_section.placement_controls
-        display = self.control_section.display_controls
+        style = self.control_section.style_controls
+        speed = self.control_section.speed_controls
         editor = self.control_section.entity_editor
 
         placement.on_add_mode_toggle = self.set_add_mode
         placement.on_object_type_change = self._on_object_type_change
-        display.on_dimension_toggle = self._on_dimension_toggle
-        display.on_grid_toggle = self._on_grid_toggle
-        display.on_pause_toggle = self._on_pause_toggle
-        display.on_speed_change = self.set_speed
-        display.on_forces_toggle = self._on_forces_toggle
-        display.on_entities_toggle = self._on_entities_toggle
-        display.on_edit_entity = self._on_edit_entity_button
+        self.control_section.scene_controls.on_dimension_toggle = self.set_dimensions
+        style.on_grid_toggle = self._on_grid_toggle
+        speed.on_pause_toggle = self._on_pause_toggle
+        speed.on_speed_change = self.set_speed
+        style.on_forces_toggle = self._on_forces_toggle
+        style.on_entities_toggle = self._on_entities_toggle
         editor.on_save = self._on_entity_editor_save
         editor.on_delete = self._on_entity_editor_delete
 
@@ -176,19 +178,19 @@ class Simulator(App):
         logger.info("Setting up simulator")
 
         dims = self.engine.dimensions
-        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.scene_controls.set_dimensions(dims)
         self.control_section.entity_editor.set_dimensions(dims)
         self.force_manager_section.set_dimensions(dims)
-        self.control_section.display_controls.set_grid_enabled(
+        self.control_section.style_controls.set_grid_enabled(
             self.viewport_section.renderer.show_grid
         )
-        self.control_section.display_controls.set_forces_enabled(
+        self.control_section.style_controls.set_forces_enabled(
             self.viewport_section.renderer.show_forces
         )
-        self.control_section.display_controls.set_entities_enabled(
+        self.control_section.style_controls.set_entities_enabled(
             self.viewport_section.renderer.show_entities
         )
-        self.control_section.display_controls.set_pause_enabled(
+        self.control_section.speed_controls.set_pause_enabled(
             self.engine.is_paused()
         )
 
@@ -236,14 +238,14 @@ class Simulator(App):
         self.engine.toggle_pause()
         self.viewport_section.renderer.toggle_pause()
         self.clock.show_exact()
-        self.control_section.display_controls.set_pause_enabled(
+        self.control_section.speed_controls.set_pause_enabled(
             self.engine.is_paused()
         )
         self.update_status()
 
     def set_speed(self, speed: float) -> None:
         self.clock.speed = speed
-        self.control_section.display_controls.set_speed(speed)
+        self.control_section.speed_controls.set_speed(speed)
         self.control_section.status_display.update_speed(speed, 1.0)
 
     def _move_speed(self, stops: int) -> None:
@@ -297,7 +299,7 @@ class Simulator(App):
         self.viewport_section.renderer.set_bounds(new_engine.bounds)
 
         self.entity_selector.clear_selection()
-        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.scene_controls.set_dimensions(dims)
         self.control_section.entity_editor.set_dimensions(dims)
         self.force_manager_section.set_dimensions(dims)
         self.force_manager_section.update_active_forces(self.engine.get_forces())
@@ -618,12 +620,6 @@ class Simulator(App):
         self.refresh_inventory()
 
     # ------------------------------------------------------------------ UI callbacks
-    def _on_dimension_toggle(self, new_dimensions: int | None = None):
-        if new_dimensions is None:
-            self.toggle_dimensions()
-        else:
-            self.set_dimensions(int(new_dimensions))
-
     def set_add_mode(self, enabled: bool):
         self.add_mode = enabled
         logger.info(f"Add mode: {enabled}")
@@ -645,7 +641,7 @@ class Simulator(App):
 
     def _on_grid_toggle(self):
         self.viewport_section.renderer.toggle_grid()
-        self.control_section.display_controls.set_grid_enabled(
+        self.control_section.style_controls.set_grid_enabled(
             self.viewport_section.renderer.show_grid
         )
 
@@ -657,22 +653,17 @@ class Simulator(App):
                 self.control_section.entity_editor.clear()
         self.refresh_inventory()
 
-    def _on_edit_entity_button(self):
-        entity_id = self.entity_selector.get_selected_entity()
-        if entity_id:
-            self._load_entity_into_editor(entity_id)
-
     def _on_forces_toggle(self):
         renderer = self.viewport_section.renderer
         renderer.toggle_forces()
-        self.control_section.display_controls.set_forces_enabled(
+        self.control_section.style_controls.set_forces_enabled(
             renderer.show_forces
         )
 
     def _on_entities_toggle(self):
         renderer = self.viewport_section.renderer
         renderer.toggle_entities()
-        self.control_section.display_controls.set_entities_enabled(
+        self.control_section.style_controls.set_entities_enabled(
             renderer.show_entities
         )
 

@@ -6,7 +6,6 @@ from physics_sim.core import SavedTrails, ShownTrails
 from physics_sim.scene.model import KIND_FULL
 from physics_sim.scene.trail_choice import TRAILS_OFF, TrailChoice
 from physics_sim.simulation.trail_recorder import TrailRecorder
-from physics_sim.view_styles import TRAIL_STYLES
 
 BYTES_PER_MB = 1_000_000
 
@@ -18,13 +17,11 @@ class TrailController:
         self.choice = TrailChoice()
         self._bind_callbacks()
         self._show_choice()
-        self._show_style()
 
     def _bind_callbacks(self) -> None:
-        display = self.sim.control_section.display_controls
-        display.on_trails_toggle = self._next_mode
-        display.on_trail_style_change = self._next_style
-        display.on_clear_trails = self.clear
+        controls = self.sim.control_section.style_controls
+        controls.on_trails_toggle = self._next_mode
+        controls.on_clear_trails = self.clear
         self.sim.inventory_section.set_trail_choice(self.choice, self._toggle)
         self.sim.control_section.entity_editor.set_trail_choice(self.choice, self._toggle)
 
@@ -98,20 +95,9 @@ class TrailController:
         self.choice.toggle(ball_id)
         self._show_choice()
 
-    def _next_style(self) -> None:
-        renderer = self.sim.viewport_section.renderer
-        index = TRAIL_STYLES.index(renderer.trails.get_name()) + 1
-        renderer.set_trail_style(TRAIL_STYLES[index % len(TRAIL_STYLES)])
-        self._show_style()
-
     # ------------------------------------------------------------------ panels
     def _show_choice(self) -> None:
         control = self.sim.control_section
-        control.display_controls.set_trail_mode(self.choice.mode)
+        control.style_controls.set_trail_mode(self.choice.mode)
         control.entity_editor.refresh_trail_button()
         self.sim.inventory_section.refresh_trail_buttons()
-
-    def _show_style(self) -> None:
-        self.sim.control_section.display_controls.set_trail_style(
-            self.sim.viewport_section.renderer.trails.get_name()
-        )

@@ -40,7 +40,7 @@ def _is_drawn(sim):
 def check_button_and_key():
     sim = _sim()
     renderer = sim.viewport_section.renderer
-    display = sim.control_section.display_controls
+    display = sim.control_section.style_controls
     assert display.entities_button.text == "Entities: ON" and renderer.show_entities
     assert _key(sim, KEY_E) is True
     assert not renderer.show_entities
@@ -48,14 +48,6 @@ def check_button_and_key():
     display.entities_button.dispatch("on_release")
     assert renderer.show_entities
     assert display.entities_button.text == "Entities: ON"
-
-
-def check_button_sits_between_forces_and_pause():
-    sim = _sim()
-    children = sim.control_section.display_controls.get_layout().children[::-1]
-    display = sim.control_section.display_controls
-    order = [children.index(b) for b in (display.forces_button, display.entities_button, display.pause_button)]
-    assert order == sorted(order) and order[1] == order[0] + 1
 
 
 def check_shown_while_adding_and_selecting():

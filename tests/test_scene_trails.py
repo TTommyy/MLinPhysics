@@ -63,7 +63,7 @@ def _card_texts(sim):
 
 
 def _mode_text(sim):
-    return sim.control_section.display_controls.trails_button.text
+    return sim.control_section.style_controls.trails_button.text
 
 
 def _confirm_save(sim, trails):

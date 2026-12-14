@@ -18,10 +18,10 @@ from scene_fixtures import make_scene
 
 from physics_sim.scene.codec import write_scene
 from physics_sim.ui.control_panel import (
-    DisplayControls,
     PlacementControls,
     SceneControls,
     SceneSelectionPanel,
+    SpeedControls,
 )
 from physics_sim.ui.scene_file_dialog import SceneFileDialog
 from physics_sim.ui.sections import ControlPanelSection
@@ -115,21 +115,59 @@ def check_panel_swaps_with_entity_editor():
     assert section.editor_title.text == "ENTITY EDITOR"
 
 
-def check_scene_controls_are_in_controls_panel():
+def check_tabs_show_one_page_at_a_time():
     section = ControlPanelSection()
-    assert section.scene_controls.get_layout() in section.controls_scroll.content.children
+    pages = {
+        "Style": section.style_controls, "Speed": section.speed_controls, "Scene": section.scene_controls,
+    }
+    assert list(section.tabs.buttons) == list(pages) and section.tabs.current == "Style"
+    for name in ("Scene", "Speed", "Style"):
+        section.tabs.buttons[name].dispatch("on_release")
+        shown = [other for other, page in pages.items() if page.get_layout() in section.tabs.walk(restrict=True)]
+        assert shown == [name] and section.tabs.current == name
+
+
+def check_placement_is_in_the_editor():
+    section = ControlPanelSection()
+    placement = section.placement_controls.get_layout()
+    content = section.editor_scroll.content
+    for _ in range(2):  # the order is the same after selecting a scene
+        assert content.children[::-1] == [section.editor_title, placement, section.entity_editor.get_layout()]
+        section.show_scene_selection(True)
+        assert placement not in content.children
+        section.show_scene_selection(False)
+
+
+def check_every_tab_fits():
+    from kivy.metrics import dp
+    section = ControlPanelSection()
+    section.size_hint = (None, None)
+    section.size = (dp(226), dp(920))
+    section.status_display.update_debug_info(60.0, {"BALL": 1000, "CIRCLE_OBSTACLE": 2})
+    for name in section.tabs.buttons:
+        section.tabs.show(name)
+        for _ in range(5):
+            EventLoop.idle()
+            section.do_layout()
+        scroll = next(w for w in section.tabs.walk(restrict=True) if type(w).__name__ == "VerticalScroll")
+        assert 0 < scroll.content.height <= scroll.height, (name, scroll.content.height, scroll.height)
+
+
+def check_status():
+    status = ControlPanelSection().status_display
+    assert status.summary_label.text == "0 FPS · 1x · no entities"
+    status.update_debug_info(71.6, {"BALL": 5, "CIRCLE_OBSTACLE": 1, "RECTANGLE_OBSTACLE": 2})
+    assert status.summary_label.text == "72 FPS · 1x · 5 balls, 1 circle, 2 rectangles"
+    status.set_mode(add_mode=False, paused=True)
+    assert " · paused · " in status.summary_label.text
 
 
 def check_set_scene_locked():
-    display = DisplayControls()
-    display.set_scene_locked(True)
-    assert display.dimension_button.disabled
-    assert display.pause_button.disabled
-    assert not display.grid_button.disabled
-    assert not display.forces_button.disabled
-    display.set_scene_locked(False)
-    assert not display.dimension_button.disabled
-    assert not display.pause_button.disabled
+    speed = SpeedControls()
+    speed.set_scene_locked(True)
+    assert speed.pause_button.disabled
+    speed.set_scene_locked(False)
+    assert not speed.pause_button.disabled
     placement = PlacementControls()
     placement.set_scene_locked(True)
     assert placement.add_mode_button.disabled

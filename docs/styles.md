@@ -1,5 +1,6 @@
 # Styles
-Choose styles with environment variables. [`env.example`](../env.example) lists them all
+The Style tab in the Control Panel switches every style while the app runs. To start with
+other ones, use environment variables. [`env.example`](../env.example) lists them all
 with their defaults. Copy it to `.env`, edit it, and start the app with:
 
 ```
@@ -42,9 +43,7 @@ which only acts on moving balls. The legend in the upper right corner shows the 
 its dark end stands for the force written next to it, or more.
 
 # Trails
-`MLINPHYSICS_TRAIL_STYLE` is the style at the start. The `Trail style` button in the Control
-Panel switches it while the app runs. Press `T` to show the trails of all balls, of chosen
-ones, or none.
+`MLINPHYSICS_TRAIL_STYLE`. Press `T` to show the trails of all balls, of chosen ones, or none.
 
 | | 2D | 3D |
 |---|---|---|

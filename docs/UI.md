@@ -13,35 +13,39 @@ In 3D, with the `heat` force style:
 # Control Panel (Left)
 ![View](./image/control_panel.png)
 
-The controls scroll. Object Placement and Scene are below Status.
+The upper half has three tabs.
 
-## Controls
-- 2D or 3D
-- Grid
-- Forces
+## Style
+What is shown, and how it looks. A style button shows the current style and goes to the next
+one. See [Styles](./styles.md) for pictures.
+- Grid and its style
+- Forces and their style
+- Trails: the paths of `ALL` balls, or of the `CHOSEN` ones, and their style. See
+  [Trails](#trails).
 - Entities: balls, obstacles and shadows. Hidden ones are still drawn in Add Mode and while
   selecting a scene, and can be clicked while paused.
-- Trails: the paths of `ALL` balls, or of the `CHOSEN` ones. See [Trails](#trails).
-- Trail style: `LINE`, `DOTS` or `FADE`. See [Styles](./styles.md#trails) for pictures.
 - Clear Trails: forgets the paths so far
-- Pause
+- Textures of each kind of entity
+
+## Speed
+- `RUNNING` or `PAUSED`
 - Speed: nine stops from 1/16x to 16x. 1x is real time. It only changes how fast you see
   the simulation, not what happens in it. It can be changed while paused.
 
-## Status
-- FPS
-- Speed: the chosen one, for example `Speed: 16x`, or `Speed: 9.3x of 16x` when the computer
-  can't keep up
-- Mode: running, adding, editing or selecting
-- Number of entities of each type
-
-## Object Placement and Scene
-- Add Mode, and the type of entity to add
+## Scene
+- 2D or 3D. Switching empties the scene.
 - Save and load. See [Scenes](#scenes).
 
+## Status
+Below the tabs, always visible:
+- FPS, speed and number of entities, for example `72 FPS · 2x · 5 balls, 1 circle`. The speed
+  reads `9.3x of 16x` when the computer can't keep up.
+- Mode: running, adding, editing or selecting
+
 ## Entity Editor
-- Add Entity / Edit Parameters
-- Place them by click on ViewPort
+- `Add` turns on Add Mode, and the button next to it chooses what to add. Set it up below, and
+  place it by click on ViewPort.
+- While paused, click an entity to edit its parameters.
 - `Trail` shows the path of the ball you edit. See [Trails](#trails).
 
 # Force Manager (Top Center)
@@ -76,7 +80,7 @@ Editor while you edit it:
 have their own.
 
 # Scenes
-Scene files use the `.pscene` extension. The Scene group in the Control Panel has three
+Scene files use the `.pscene` extension. The Scene tab in the Control Panel has three
 buttons:
 - **Save Full Scene** saves every entity and force, with the simulation's bounds,
   settings and time.
@@ -148,7 +152,7 @@ The UI is built with [Kivy](https://kivy.org) (`kivy>=2.3.1`):
   potentially long content (controls, entity editor, force editor, inventory cards)
   are scrollable, so every widget stays reachable at any window size.
 
-All numeric values are displayed with two decimal places.
+Numeric values are displayed with two decimal places, except in the status.
 
 # Mouse & Keyboard
 | Input | Action |

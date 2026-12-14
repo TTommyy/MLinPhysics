@@ -25,7 +25,7 @@ flowchart TD
 | `TrailRenderer` | Draws the paths of balls in one style |
 | `ShownTrails` | What was recorded of the paths, which balls to show in which color, and the step that is on screen |
 | `EntityRenderer` | Draws balls and obstacles |
-| `Renderer` | Has one of each, and decides what each one gets and when |
+| `Renderer` | Has one of each, and decides what each one gets and when. Switches styles |
 
 Rules that keep the parts independent:
 - **Parts don't know each other.** They get everything they need as arguments.
@@ -52,7 +52,7 @@ This is the order of the calls. What covers what on screen is decided by the lay
 # The Kivy part
 ```
 physics_sim/rendering/
-  kivy_renderer.py       creates the parts for the chosen styles
+  kivy_renderer.py       creates the part for each style when it is first used
   layers.py              what to draw on, back to front
   background.py, selection_overlay.py
   grids/                 one class per style, based on ShaderGrid

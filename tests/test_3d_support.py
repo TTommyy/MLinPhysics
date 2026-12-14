@@ -924,12 +924,12 @@ assert len(sim.engine.get_render_data()) == 1
 assert len(sim.engine.get_forces()) == 1
 
 # Toggle UI 2D -> 3D: removes all entities and forces, switches rendering to 3D
-sim.control_section.display_controls._toggle_dimension()
+sim.control_section.scene_controls.dimension_button.dispatch("on_release")
 assert sim.engine.dimensions == 3
 assert sim.viewport_section.renderer.viewport.dimensions == 3
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
-assert "3D" in sim.control_section.display_controls.dimension_button.text
+assert "3D" in sim.control_section.scene_controls.dimension_button.text
 
 # Add 3D entities and step/render
 sim.engine.add_entity(Ball(np.array([3.0, 3.0, 3.0]), np.array([1.0, 0.0, 0.0])))
@@ -938,12 +938,12 @@ sim.on_update(1.0 / 60.0)
 assert len(sim.engine.get_render_data()) == 1
 
 # Toggle UI 3D -> 2D: removes all entities and forces, switches rendering to 2D
-sim.control_section.display_controls._toggle_dimension()
+sim.control_section.scene_controls.dimension_button.dispatch("on_release")
 assert sim.engine.dimensions == 2
 assert sim.viewport_section.renderer.viewport.dimensions == 2
 assert len(sim.engine.get_render_data()) == 0
 assert len(sim.engine.get_forces()) == 0
-assert "2D" in sim.control_section.display_controls.dimension_button.text
+assert "2D" in sim.control_section.scene_controls.dimension_button.text
 """
     from pathlib import Path
     venv_py = Path(__file__).resolve().parent.parent / ".venv" / "bin" / "python"

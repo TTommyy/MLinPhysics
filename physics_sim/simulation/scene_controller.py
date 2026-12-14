@@ -110,7 +110,7 @@ class SceneController:
 
     def _apply_mode(self, active: bool) -> None:
         control = self.sim.control_section
-        control.display_controls.set_scene_locked(active)
+        control.speed_controls.set_scene_locked(active)
         control.placement_controls.set_scene_locked(active)
         control.scene_controls.set_locked(active)
         control.show_scene_selection(active)

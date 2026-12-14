@@ -2,9 +2,13 @@ from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
     BUTTON_COLOR,
     FlatButton,
-    TextLabel,
-    vbox,
+    hbox,
 )
+
+
+def _type_name(entity_class: type) -> str:
+    """Short enough for half the panel: ``Circle`` for CircleObstacle."""
+    return entity_class.__name__.removesuffix("Obstacle")
 
 
 class PlacementControls:
@@ -19,23 +23,21 @@ class PlacementControls:
         self.on_add_mode_toggle = None
         self.on_object_type_change = None
 
-        self.layout = vbox(spacing=6)
+        self.layout = hbox(spacing=5)
         self._build()
 
     def _build(self):
         """Build widget layout."""
-        self.layout.add_widget(TextLabel("Object Placement", font_size=13, bold=True))
-
-        self.add_mode_button = FlatButton("Add Mode: OFF")
+        self.add_mode_button = FlatButton("Add: OFF")
         self.add_mode_button.bind(on_release=self._toggle_add_mode)
         self.layout.add_widget(self.add_mode_button)
 
-        self.object_type_button = FlatButton("Type: (no engine)")
+        self.object_type_button = FlatButton("(no types)")
         self.object_type_button.bind(on_release=self._cycle_object_type)
         self.layout.add_widget(self.object_type_button)
 
     def _refresh_add_mode_button(self):
-        self.add_mode_button.text = f"Add Mode: {'ON' if self.add_mode else 'OFF'}"
+        self.add_mode_button.text = f"Add: {'ON' if self.add_mode else 'OFF'}"
         self.add_mode_button.set_color(
             BUTTON_ACTIVE_COLOR if self.add_mode else BUTTON_COLOR
         )
@@ -56,7 +58,7 @@ class PlacementControls:
             self.available_entity_types
         )
         entity_class = self.available_entity_types[self.selected_entity_type_index]
-        self.object_type_button.text = f"Type: {entity_class.__name__}"
+        self.object_type_button.text = f"{_type_name(entity_class)} \u203a"
         if self.on_object_type_change:
             self.on_object_type_change(entity_class)
 
@@ -70,9 +72,9 @@ class PlacementControls:
         self.available_entity_types = list(entity_types)
         self.selected_entity_type_index = 0
         if entity_types:
-            self.object_type_button.text = f"Type: {entity_types[0].__name__}"
+            self.object_type_button.text = f"{_type_name(entity_types[0])} \u203a"
         else:
-            self.object_type_button.text = "Type: (no types)"
+            self.object_type_button.text = "(no types)"
 
     def get_selected_entity_type(self) -> type | None:
         """Get currently selected entity type."""

@@ -120,24 +120,24 @@ def check_moving_a_ball_while_paused():
 
 def check_slider_label_and_status():
     sim = _sim()
-    display = sim.control_section.display_controls
+    display = sim.control_section.speed_controls
     status = sim.control_section.status_display
     assert display.speed_slider.min == 0 and display.speed_slider.max == 8 and display.speed_slider.step == 1
     display.speed_slider.value = 8
     assert sim.clock.speed == 16.0
     assert display.speed_label.text == "Speed: 16x"
-    assert status.speed_label.text == "Speed: 16x"
+    assert " · 16x · " in status.summary_label.text
     sim.pause()
     display.speed_slider.value = 0
     assert sim.clock.speed == 1 / 16
     assert display.speed_label.text == "Speed: 1/16x"
-    assert status.speed_label.text == "Speed: 1/16x"
+    assert " · paused · " in status.summary_label.text
     assert sim.engine.is_paused()
 
 
 def check_keys():
     sim = _sim()
-    slider = sim.control_section.display_controls.speed_slider
+    slider = sim.control_section.speed_controls.speed_slider
     assert _key(sim, MINUS) is True
     assert sim.clock.speed == 0.5 and slider.value == 3
     sim.set_speed(16.0)
@@ -158,9 +158,9 @@ def check_status_when_too_slow():
     sim = _sim()
     status = sim.control_section.status_display
     status.update_speed(16.0, 0.58)
-    assert status.speed_label.text == "Speed: 9.3x of 16x"
+    assert " · 9.3x of 16x · " in status.summary_label.text
     status.update_speed(16.0, 0.97)
-    assert status.speed_label.text == "Speed: 16x"
+    assert " · 16x · " in status.summary_label.text
 
 
 def check_status_reads_the_clock_every_second():
@@ -168,8 +168,7 @@ def check_status_reads_the_clock_every_second():
     sim.set_speed(16.0)
     sim._config.timestep = 1e-9
     sim.on_update(1.0)
-    assert sim.control_section.status_display.speed_label.text.startswith("Speed: ")
-    assert " of 16x" in sim.control_section.status_display.speed_label.text
+    assert " of 16x" in sim.control_section.status_display.summary_label.text
 
 
 def check_speed_survives():
@@ -178,10 +177,10 @@ def check_speed_survives():
     scene = sim.engine.export_scene(sim_time=0.0)
     sim.apply_scene_replace(scene)
     assert sim.clock.speed == 4.0
-    assert sim.control_section.display_controls.speed_slider.value == 6
+    assert sim.control_section.speed_controls.speed_slider.value == 6
     sim.set_dimensions(3)
     assert sim.clock.speed == 4.0
-    assert sim.control_section.display_controls.speed_label.text == "Speed: 4x"
+    assert sim.control_section.speed_controls.speed_label.text == "Speed: 4x"
 
 
 def check_replacing_the_engine_forgets_states():

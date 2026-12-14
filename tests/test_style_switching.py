@@ -9,10 +9,10 @@ from dataclasses import replace
 import numpy as np
 from kivy.graphics import ClearBuffers, ClearColor, Fbo
 
-from physics_sim import KivyRenderer
+from physics_sim import KivyRenderer, NumpyPhysicsEngine, SimulationConfig, Simulator
 from physics_sim.core import LayoutRegion, Viewport
 from physics_sim.textures import TEXTURE_ENV_VARS, TEXTURE_STYLES, EntityTextures
-from physics_sim.view_styles import FORCE_STYLES, GRID_STYLES, ViewStyles
+from physics_sim.view_styles import FORCE_STYLES, GRID_STYLES, TRAIL_STYLES, ViewStyles
 
 SIZE = (480, 360)
 BOUNDS = (12.0, 8.0, 6.0)
@@ -107,6 +107,66 @@ def check_textures_of_different_kinds_add_up():
     renderer.set_texture("rectangle", "flat")
     fresh = _renderer(2, textures=EntityTextures(ball="glass", rectangle="flat"))
     assert (_pixels(renderer) == _pixels(fresh)).all()
+
+
+# ---------------------------------------------------------------- in the app
+def _sim(**config):
+    cfg = SimulationConfig(screen_width=900, screen_height=650, sim_width=12.0, sim_height=8.0, **config)
+    sim = Simulator(cfg, NumpyPhysicsEngine(bounds=(12.0, 8.0)))
+    sim.setup()
+    return sim
+
+
+def check_style_buttons_go_through_all_styles():
+    sim = _sim()
+    renderer = sim.viewport_section.renderer
+    for part, names in (("grid", GRID_STYLES), ("forces", FORCE_STYLES), ("trails", TRAIL_STYLES)):
+        button = sim.control_section.style_controls.style_buttons[part]
+        assert button.text == f"{names[0]} ›"
+        for name in (*names[1:], names[0]):
+            button.dispatch("on_release")
+            assert (button.text, getattr(renderer, part).get_name()) == (f"{name} ›", name)
+            sim.on_draw()
+
+
+def check_texture_buttons():
+    sim = _sim(textures=EntityTextures(circle="glass"))
+    calls = []
+    sim.viewport_section.renderer.set_texture = lambda *args: calls.append(args)
+    buttons = sim.control_section.style_controls.texture_buttons
+    assert set(buttons) == set(TEXTURE_ENV_VARS)
+    assert (buttons["circle"].text, buttons["ball"].text) == ("glass ›", "matte ›")
+    buttons["circle"].dispatch("on_release")
+    buttons["rotating_ball"].dispatch("on_release")
+    assert calls == [("circle", "flat"), ("rotating_ball", "glossy")]
+    assert (buttons["circle"].text, buttons["rotating_ball"].text) == ("flat ›", "glossy ›")
+
+
+def check_styles_start_with_the_config_and_survive_switching_dimensions():
+    sim = _sim(view=ViewStyles(grid="dots", forces="heat", trails="fade"))
+    buttons = sim.control_section.style_controls.style_buttons
+    assert [b.text for b in buttons.values()] == ["dots ›", "heat ›", "fade ›"]
+    buttons["grid"].dispatch("on_release")
+    sim.toggle_dimensions()
+    assert sim.viewport_section.renderer.grid.get_name() == "minimal" and buttons["grid"].text == "minimal ›"
+
+
+def check_grid_button_still_hides_the_new_style():
+    sim = _sim()
+    sim.control_section.style_controls.grid_button.dispatch("on_release")
+    sim.control_section.style_controls.style_buttons["grid"].dispatch("on_release")
+    assert not sim.viewport_section.renderer.show_grid
+    assert sim.control_section.style_controls.grid_button.text == "Grid: OFF"
+
+
+def check_pause_button():
+    sim = _sim()
+    button = sim.control_section.speed_controls.pause_button
+    assert button.text == "RUNNING"
+    button.dispatch("on_release")
+    assert button.text == "PAUSED" and sim.engine.is_paused()
+    sim._on_window_key_down(None, 32, 0, "", [])
+    assert button.text == "RUNNING" and not sim.engine.is_paused()
 """
 
 

@@ -51,7 +51,7 @@ def _key(sim, code):
 
 
 def _display(sim):
-    return sim.control_section.display_controls
+    return sim.control_section.style_controls
 
 
 def _drawn(sim, draw=None):
@@ -161,37 +161,24 @@ def check_key_is_handled_unless_typing():
     assert sim.trails.choice.mode == "all"
 
 
-def check_order_in_the_panel():
-    sim = _sim()
-    display = _display(sim)
-    children = display.get_layout().children[::-1]
-    expected = [
-        display.entities_button, display.trails_button, display.trail_style_button,
-        display.clear_trails_button, display.pause_button,
-    ]
-    start = children.index(display.entities_button)
-    assert children[start : start + 5] == expected
-    assert display.clear_trails_button.text == "Clear Trails"
-
-
 def check_style_button():
     sim = _sim()
-    button = _display(sim).trail_style_button
+    button = _display(sim).style_buttons["trails"]
     renderer = sim.viewport_section.renderer
     seen = [(button.text, renderer.trails.get_name())]
     for _ in range(3):
         button.dispatch("on_release")
         seen.append((button.text, renderer.trails.get_name()))
     assert seen == [
-        ("Trail style: LINE", "line"), ("Trail style: DOTS", "dots"),
-        ("Trail style: FADE", "fade"), ("Trail style: LINE", "line"),
+        ("line ›", "line"), ("dots ›", "dots"),
+        ("fade ›", "fade"), ("line ›", "line"),
     ]
 
 
 def check_start_style_comes_from_the_config():
     sim = _sim(view=ViewStyles(trails="dots"))
-    assert _display(sim).trail_style_button.text == "Trail style: DOTS"
-    _display(sim).trail_style_button.dispatch("on_release")
+    assert _display(sim).style_buttons["trails"].text == "dots ›"
+    _display(sim).style_buttons["trails"].dispatch("on_release")
     assert sim.viewport_section.renderer.trails.get_name() == "fade"
 
 
@@ -237,10 +224,10 @@ def check_selecting_a_scene():
     assert _card_texts(sim) == [[], []]
     assert _key(sim, KEY_T) is True
     assert set(_drawn(sim).colors) == {"a", "b"}
-    _display(sim).trail_style_button.dispatch("on_release")
+    _display(sim).style_buttons["trails"].dispatch("on_release")
     assert sim.viewport_section.renderer.trails.get_name() == "dots"
     display = _display(sim)
-    assert not (display.trails_button.disabled or display.trail_style_button.disabled)
+    assert not (display.trails_button.disabled or display.style_buttons["trails"].disabled)
     display.clear_trails_button.dispatch("on_release")
     assert sim.trails.recorder.blocks() == []
     sim.scene.exit_editor()
@@ -334,7 +321,7 @@ def check_switching_dimensions_and_clearing():
     ):
         sim = _sim()
         _card_buttons(sim)[0][0].dispatch("on_release")
-        _display(sim).trail_style_button.dispatch("on_release")
+        _display(sim).style_buttons["trails"].dispatch("on_release")
         _run(sim, 5)
         assert _path(sim, "a") == 5
         change(sim)
@@ -343,7 +330,7 @@ def check_switching_dimensions_and_clearing():
         assert sim.trails.choice.mode == "chosen"
         assert _display(sim).trails_button.text == "Trails: CHOSEN"
         assert sim.viewport_section.renderer.trails.get_name() == "dots"
-        assert _display(sim).trail_style_button.text == "Trail style: DOTS"
+        assert _display(sim).style_buttons["trails"].text == "dots ›"
         _run(sim, 2)
 
 

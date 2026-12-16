@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 
 from kivy.graphics import Color, InstructionGroup, Line
 from kivy.metrics import dp
@@ -9,6 +10,7 @@ from kivy.utils import escape_markup
 from physics_sim.core import LayoutRegion
 from physics_sim.scene.model import KIND_FULL
 from physics_sim.scene.records import ACTION_SAVED
+from physics_sim.scene.trail_choice import TrailChoice
 from physics_sim.ui.sections.base_section import BaseSection
 from physics_sim.ui.utils import color_to_rgba, format_number, format_vector_for_display
 from physics_sim.ui.widgets import (
@@ -18,6 +20,7 @@ from physics_sim.ui.widgets import (
     FlatButton,
     Panel,
     TextLabel,
+    TrailButton,
     VerticalScroll,
     hbox,
 )
@@ -163,6 +166,10 @@ class InventoryPanelSection(BaseSection):
         self._selection = None
         self._on_selection_change = None
 
+        self._trail_choice: TrailChoice | None = None
+        self._on_trail_toggle: Callable[[str], None] | None = None
+        self._trail_buttons: list[TrailButton] = []
+
         self.view = VIEW_ENTITIES
         self._scene_records: list = []
         self._other_view_page = 0
@@ -235,6 +242,17 @@ class InventoryPanelSection(BaseSection):
         if self._on_selection_change:
             self._on_selection_change()
 
+    # ------------------------------------------------------------------ trails
+    def set_trail_choice(self, choice: TrailChoice, on_toggle: Callable[[str], None]) -> None:
+        """Offer a Trail button on the cards of balls."""
+        self._trail_choice = choice
+        self._on_trail_toggle = on_toggle
+        self._refresh_page()
+
+    def refresh_trail_buttons(self) -> None:
+        for button in self._trail_buttons:
+            button.refresh()
+
     # ------------------------------------------------------------------ views
     def set_view(self, view: str) -> None:
         if view != self.view:
@@ -303,7 +321,9 @@ class InventoryPanelSection(BaseSection):
 
     def render_with_data(self, inventory_data: list[dict]):
         self._cached_inventory_data = list(inventory_data or [])
-        if self.view == VIEW_ENTITIES:
+        # A new card in place of a pressed one would lose the click
+        is_pressed = any(button.state == "down" for button in self._trail_buttons)
+        if self.view == VIEW_ENTITIES and not is_pressed:
             self._recompute_pages()
             self._refresh_page()
 
@@ -327,6 +347,7 @@ class InventoryPanelSection(BaseSection):
         content = self.cards_scroll.content
         content.clear_widgets()
         self.card_widgets = []
+        self._trail_buttons = []
         if showing_scenes:
             for record in self._cached_page_entities:
                 card = SceneRecordCard(record, self._on_record_toggle)
@@ -396,6 +417,13 @@ class InventoryPanelSection(BaseSection):
             )
         )
         card.add_widget(self._field("ID", str(data.get("id", ""))[:10]))
+        if self._trail_choice is not None and not selecting and "enable_rotation" in data:
+            # Only balls have it
+            button = TrailButton(
+                self._trail_choice, entity_id, self._on_trail_toggle, height=dp(26)
+            )
+            self._trail_buttons.append(button)
+            card.add_widget(button)
         if "mass" in data:
             card.add_widget(self._field("Mass", f"{format_number(data['mass'])} kg"))
         if "radius" in data:

@@ -15,6 +15,7 @@ from physics_sim.scene.model import (
     SceneFileError,
     SceneSummary,
     format_counts,
+    format_size,
 )
 from physics_sim.ui.widgets import (
     BUTTON_ACTIVE_COLOR,
@@ -46,6 +47,7 @@ class SceneFileDialog:
         start_dir: str,
         on_confirm: Callable[[str], None],
         author: str = "",
+        trail_bytes: int = 0,
     ) -> None:
         self.mode = mode
         self.on_confirm = on_confirm
@@ -57,6 +59,9 @@ class SceneFileDialog:
         self._summaries: dict[str, SceneSummary | None] = {}
         self._picked: str | None = None
         self._overwrite_armed = False
+        self.include_trails = False
+        self._trail_bytes = trail_bytes
+        self.trails_button: FlatButton | None = None  # only if there are trails to save
 
         root = BoxLayout(orientation="vertical", spacing=dp(6), padding=dp(6))
         self.path_label = TextLabel("", font_size=12, color=INFO_TEXT_COLOR)
@@ -72,6 +77,11 @@ class SceneFileDialog:
         if not self.is_load:
             root.add_widget(self.name_input)
             root.add_widget(self.author_input)
+        if trail_bytes:
+            self.trails_button = FlatButton()
+            self.trails_button.bind(on_release=self._toggle_trails)
+            root.add_widget(self.trails_button)
+            self._show_include_trails()
 
         self.message_label = TextLabel("", font_size=12, color=INFO_TEXT_COLOR)
         root.add_widget(self.message_label)
@@ -192,6 +202,16 @@ class SceneFileDialog:
             self._update_confirm_button()
         else:
             self.name_input.text = os.path.basename(path)
+
+    # ------------------------------------------------------------------ trails
+    def _toggle_trails(self, *_) -> None:
+        self.include_trails = not self.include_trails
+        self._show_include_trails()
+
+    def _show_include_trails(self) -> None:
+        state = "ON" if self.include_trails else "OFF"
+        self.trails_button.text = f"Include trails: {state} ({format_size(self._trail_bytes)})"
+        self.trails_button.set_color(BUTTON_ACTIVE_COLOR if self.include_trails else BUTTON_COLOR)
 
     # ------------------------------------------------------------------ confirm
     def _on_name_changed(self, *_):

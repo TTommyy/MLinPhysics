@@ -2,35 +2,30 @@
 
 import os
 import tempfile
-import zipfile
-import zlib
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
-from physics_sim.core import ForceRecord, SceneData
+from physics_sim.core import ForceRecord, SavedTrailBlock, SavedTrails, SceneData
 from physics_sim.core.validation import validate_bounds
 
 from .model import (
     FORMAT_VERSION,
     GROUP_COLUMNS,
+    KIND_FULL,
     SCENE_EXTENSION,
     SCENE_KINDS,
     SceneFileError,
     SceneSummary,
+    ball_ids,
 )
+from .trail_choice import TRAIL_MODES
 
-_READ_ERRORS = (
-    OSError,
-    ValueError,
-    TypeError,
-    KeyError,
-    EOFError,
-    zipfile.BadZipFile,
-    zlib.error,
-)
+# What wrong values in a file lead to. _Archive raises ValueError for what can't be read.
+_READ_ERRORS = (ValueError, TypeError, LookupError, OverflowError, MemoryError)
 _DEFAULT_MODE = 0o644
+_MAX_STEPS_AGO = 2**53  # drawing needs steps that fit into a float
 
 _FLOAT_SCALAR_COLUMNS = frozenset({
     "radius",
@@ -71,9 +66,25 @@ def _scene_to_arrays(scene: SceneData) -> dict[str, np.ndarray]:
             arrays[f"forces/{i}/param/{name}"] = np.array(value)
         for name, value in force.state.items():
             arrays[f"forces/{i}/state/{name}"] = np.array(value, dtype=np.float64)
+    if scene.trails is not None:
+        arrays.update(_trails_to_arrays(scene.trails))
     for key, array in arrays.items():
         if array.dtype.hasobject:
             raise SceneFileError(f"Can't store {key}: it isn't plain data")
+    return arrays
+
+
+def _trails_to_arrays(trails: SavedTrails) -> dict[str, np.ndarray]:
+    arrays = {
+        "trails/count": np.array(len(trails.blocks)),
+        "trails/chosen": np.array(trails.chosen, dtype=np.str_),
+    }
+    if trails.mode is not None:
+        arrays["trails/mode"] = np.array(trails.mode)
+    for i, block in enumerate(trails.blocks):
+        arrays[f"trails/{i}/steps_ago"] = np.array(min(block.steps_ago, _MAX_STEPS_AGO))
+        arrays[f"trails/{i}/ids"] = np.array(block.ids, dtype=np.str_)
+        arrays[f"trails/{i}/positions"] = block.positions
     return arrays
 
 
@@ -100,11 +111,35 @@ def write_scene(path: str | Path, scene: SceneData) -> None:
 
 
 # ---------------------------------------------------------------------- reading
-def _open_archive(path: str | Path):
-    data = np.load(path, allow_pickle=False)
-    if not isinstance(data, np.lib.npyio.NpzFile):
-        raise ValueError("not a scene archive")
-    return data
+class _Archive:
+    """The arrays in a file. Raises ``ValueError`` for whatever can't be read as one.
+
+    Damaged files make NumPy raise almost anything, or return bytes instead of an array.
+    """
+
+    def __init__(self, path: str | Path):
+        try:
+            self._data = np.load(path, allow_pickle=False)
+        except Exception as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(self._data, np.lib.npyio.NpzFile):
+            raise ValueError("not a scene archive")
+        self.files: list[str] = self._data.files
+
+    def __enter__(self) -> "_Archive":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._data.close()
+
+    def __getitem__(self, key: str) -> np.ndarray:
+        try:
+            value = self._data[key]
+        except Exception as exc:
+            raise ValueError(f"can't read {key}: {exc}") from exc
+        if not isinstance(value, np.ndarray):
+            raise ValueError(f"{key} isn't an array")
+        return value
 
 
 def _check_header(data) -> tuple[str, int]:
@@ -230,10 +265,78 @@ def _read_forces(data) -> list[ForceRecord]:
     return forces
 
 
+def _read_integer(data, key: str) -> int:
+    value = data[key]
+    if value.dtype.kind != "i" or value.ndim != 0:
+        raise ValueError(f"{key} must be an integer")
+    return int(value)
+
+
+def _read_ball_ids(data, key: str, balls: set[str]) -> list[str]:
+    value = data[key]
+    if value.dtype.kind != "U" or value.ndim != 1:
+        raise ValueError(f"{key} must be a list of ids")
+    ids = value.tolist()
+    if not balls.issuperset(ids):
+        raise ValueError(f"{key} has ids that aren't balls of the scene")
+    return ids
+
+
+def _read_trail_block(data, name: str, dimensions: int, balls: set[str]) -> SavedTrailBlock:
+    ids = _read_ball_ids(data, f"{name}/ids", balls)
+    if len(set(ids)) != len(ids):
+        raise ValueError(f"{name} has duplicate ids")
+    positions = data[f"{name}/positions"]
+    rows = positions.shape[0] if positions.ndim else 0
+    if (
+        positions.dtype != np.float32
+        or rows < 2
+        or positions.shape != (rows, len(ids), dimensions)
+    ):
+        raise ValueError(
+            f"{name}/positions has invalid type or shape: {positions.dtype} {positions.shape}"
+        )
+    if not np.isfinite(positions).all():
+        raise ValueError(f"{name}/positions has values that aren't finite")
+    steps_ago = _read_integer(data, f"{name}/steps_ago")
+    if steps_ago < rows - 1:
+        raise ValueError(f"{name} ends after the scene was saved")
+    if steps_ago > _MAX_STEPS_AGO:
+        raise ValueError(f"{name} began too long ago")
+    return SavedTrailBlock(steps_ago, ids, positions)
+
+
+def _read_trails(data, scene: SceneData) -> SavedTrails | None:
+    found = {key for key in data.files if key.startswith("trails/")}
+    if not found:
+        return None
+    count = _read_integer(data, "trails/count")
+    expected = {"trails/count", "trails/chosen"}
+    if scene.kind == KIND_FULL:
+        expected.add("trails/mode")
+    for i in range(min(count, len(found))):  # a damaged count can be huge
+        expected |= {f"trails/{i}/{name}" for name in ("steps_ago", "ids", "positions")}
+    if count < 0 or found != expected:
+        raise ValueError("trails have missing or unexpected entries")
+    mode = None
+    if scene.kind == KIND_FULL:
+        mode = _read_text(data, "trails/mode")
+        if mode not in TRAIL_MODES:
+            raise ValueError(f"invalid trails mode {mode!r}")
+    balls = set(ball_ids(scene))
+    return SavedTrails(
+        chosen=_read_ball_ids(data, "trails/chosen", balls),
+        blocks=[
+            _read_trail_block(data, f"trails/{i}", scene.dimensions, balls) for i in range(count)
+        ],
+        mode=mode,
+    )
+
+
 def read_scene(path: str | Path) -> SceneData:
     name = Path(path).name
     try:
-        with _open_archive(path) as data:
+        with _Archive(path) as data:
             kind, dimensions = _check_header(data)
             bounds = validate_bounds(data["meta/bounds"])
             if len(bounds) != dimensions:
@@ -242,7 +345,7 @@ def read_scene(path: str | Path) -> SceneData:
             sim_time = float(data["meta/sim_time"])
             if not np.isfinite(sim_time) or sim_time < 0.0:
                 raise ValueError(f"invalid simulation time {sim_time}")
-            return SceneData(
+            scene = SceneData(
                 kind=kind,
                 dimensions=dimensions,
                 bounds=bounds,
@@ -254,6 +357,8 @@ def read_scene(path: str | Path) -> SceneData:
                 groups=groups,
                 forces=_read_forces(data),
             )
+            scene.trails = _read_trails(data, scene)
+            return scene
     except SceneFileError:
         raise
     except _READ_ERRORS as exc:
@@ -264,7 +369,7 @@ def read_scene_summary(path: str | Path) -> SceneSummary:
     """Read just enough to describe a file, for listing it in a dialog."""
     name = Path(path).name
     try:
-        with _open_archive(path) as data:
+        with _Archive(path) as data:
             kind, dimensions = _check_header(data)
             return SceneSummary(
                 kind=kind,

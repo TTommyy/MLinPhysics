@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from physics_sim.core import SceneData
+
 SCENE_EXTENSION = ".pscene"
 FORMAT_VERSION = 1
 
@@ -46,3 +48,13 @@ def format_counts(entities: int, forces: int) -> str:
     entity_word = "entity" if entities == 1 else "entities"
     force_word = "force" if forces == 1 else "forces"
     return f"{entities} {entity_word}, {forces} {force_word}"
+
+
+def format_size(size: int) -> str:
+    """For example ``31 MB``, or ``0.4 MB`` below 1 MB. At least ``0.1 MB``."""
+    tenths = max(1, round(size / 100_000))
+    return f"{tenths / 10} MB" if tenths < 10 else f"{round(size / 1_000_000)} MB"
+
+
+def ball_ids(scene: SceneData) -> list[str]:
+    return scene.groups["ball"]["id"].tolist() if "ball" in scene.groups else []

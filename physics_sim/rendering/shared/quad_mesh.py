@@ -47,6 +47,11 @@ class QuadMesh:
                 float(value) if np.ndim(value) == 0 else tuple(float(v) for v in value)
             )
 
+    def set_texture(self, texture: Texture) -> None:
+        self._texture = texture
+        for mesh in self._meshes:
+            mesh.texture = texture
+
     def clear(self) -> None:
         self.draw(self.new_quads(0))
 

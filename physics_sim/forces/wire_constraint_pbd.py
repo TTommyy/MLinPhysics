@@ -31,6 +31,10 @@ class WireConstraintPBDForce(Force):
     def get_name(cls) -> str:
         return "WireConstraintPBD"
 
+    @classmethod
+    def get_description(cls) -> str:
+        return "Keeps every ball at the same distance from a point, like a bead on a ring."
+
     def validate_for_dimensions(self, dimensions: int) -> None:
         if dimensions not in SUPPORTED_DIMENSIONS:
             raise ValueError(f"Unsupported dimensions: {dimensions}")

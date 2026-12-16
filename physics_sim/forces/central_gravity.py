@@ -12,6 +12,20 @@ from physics_sim.core.validation import (
     validate_vector,
 )
 
+# The pull is G*M*m/r^2, softened over this distance in meters: r^2 becomes r^2 + SOFTENING^2.
+#
+# Without softening, the pull grows without limit towards the center. A step takes 1/60 s, so
+# a ball that comes close gets that huge pull for a whole step, although it would really pass
+# the center in a fraction of it. It is flung out with energy from nowhere, and with many
+# balls the speeds run away until the numbers overflow.
+#
+# 0.3 m is a compromise. With 0.1 m, balls still gain a lot of energy around a heavy center
+# (7 times the right speed with a mass of 50). More than 0.3 m changes orbits further out:
+# they are no longer closed ellipses, but turn a little with every lap.
+#
+# The potential energy has to be softened the same way, or total energy isn't conserved.
+SOFTENING = 0.3
+
 
 class CentralGravityForce(Force):
     def __init__(
@@ -32,6 +46,10 @@ class CentralGravityForce(Force):
     @classmethod
     def get_name(cls) -> str:
         return "CentralGravity"
+
+    @classmethod
+    def get_description(cls) -> str:
+        return "Pulls every ball towards one point, like a planet or a star."
 
     def validate_for_dimensions(self, dimensions: int) -> None:
         if dimensions not in SUPPORTED_DIMENSIONS:
@@ -202,15 +220,13 @@ def _compute_central_gravity_force(
     result = np.zeros_like(positions)
 
     for i in range(n):
-        r2 = 0.0
+        r2 = SOFTENING**2
         for k in range(d):
             diff = center[k] - positions[i, k]
             r2 += diff * diff
-        if r2 < 1e-10:
-            r2 = 1e-10
-        magnitude = G * center_mass * masses[i] / r2
+        pull = G * center_mass * masses[i] / (r2 * np.sqrt(r2))
         for k in range(d):
-            result[i, k] = (center[k] - positions[i, k]) * magnitude
+            result[i, k] = (center[k] - positions[i, k]) * pull
 
     return result
 
@@ -228,12 +244,10 @@ def _compute_central_gravity_potential(
     energy = 0.0
 
     for i in range(n):
-        r2 = 0.0
+        r2 = SOFTENING**2
         for k in range(d):
             diff = center[k] - positions[i, k]
             r2 += diff * diff
-        safe_r2 = r2 if r2 >= 1e-10 else 1e-10
-        r = np.sqrt(safe_r2)
-        energy -= G * center_mass * masses[i] / r
+        energy -= G * center_mass * masses[i] / np.sqrt(r2)
 
     return energy

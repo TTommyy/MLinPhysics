@@ -34,6 +34,11 @@ def format_number(value, decimals: int = DECIMALS) -> str:
     return str(value)
 
 
+def entity_type_name(entity_class: type) -> str:
+    """Short name for the user, for example ``Circle`` for CircleObstacle."""
+    return entity_class.__name__.removesuffix("Obstacle")
+
+
 def format_vector_for_display(vector) -> str:
     """Format a vector as a string for display in input fields.
 

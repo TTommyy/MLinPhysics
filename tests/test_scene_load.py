@@ -121,7 +121,7 @@ def check_full_load_switches_dimensions():
     assert sim.engine.dimensions == 3
     assert sim.engine.bounds == (14.0, 9.0, 7.0)
     assert sim.viewport_section.renderer.viewport.dimensions == 3
-    assert "3D" in sim.control_section.display_controls.dimension_button.text
+    assert "3D" in sim.control_section.scene_controls.dimension_button.text
     sim.on_update(1.0 / 60.0)
 
 
@@ -202,7 +202,7 @@ def check_any_load_leaves_sim_paused():
         _load(sim, _file(kind))
         assert sim.engine.is_paused()
         assert sim.viewport_section.renderer.is_paused()
-        assert sim.control_section.display_controls.is_paused
+        assert sim.control_section.speed_controls.is_paused
 
 
 def check_load_while_paused_stays_paused_in_sync():
@@ -211,7 +211,7 @@ def check_load_while_paused_stays_paused_in_sync():
     _load(sim, _file("full"))
     assert sim.engine.is_paused()
     assert sim.viewport_section.renderer.is_paused()
-    assert sim.control_section.display_controls.is_paused
+    assert sim.control_section.speed_controls.is_paused
 
 
 def check_corrupt_file_changes_nothing():

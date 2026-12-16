@@ -43,6 +43,7 @@ class EntityStore:
     def __init__(self, dimensions: int):
         self.dimensions = dimensions
         self.count: int = 0
+        self.revision: int = 0  # changes when entities are added, removed or cleared
         self._capacity: int = INITIAL_CAPACITY
         n, d = self._capacity, dimensions
         angular_shape = (n, 3) if d == 3 else (n,)
@@ -107,6 +108,7 @@ class EntityStore:
         self.ids[idx] = entity_id
         self._rows[entity_id] = idx
         self.count += 1
+        self.revision += 1
 
     def update(self, entity: Entity) -> bool:
         """Take over the values of ``entity``. ``False`` if there is none with its id."""
@@ -141,10 +143,12 @@ class EntityStore:
             self._rows[moved_id] = idx
         self.ids[last_idx] = None
         self.count -= 1
+        self.revision += 1
 
     def clear(self) -> None:
         self.ids = [None] * self._capacity
         self.count = 0
+        self.revision += 1
         self._rows.clear()
 
     def _grow(self) -> None:

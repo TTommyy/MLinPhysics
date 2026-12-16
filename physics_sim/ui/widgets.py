@@ -1,5 +1,7 @@
 """Reusable Kivy widgets shared by all UI panels."""
 
+from collections.abc import Callable
+
 from kivy.graphics import Color, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -9,6 +11,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
+from physics_sim.scene.trail_choice import TrailChoice
 from physics_sim.ui.utils import color_to_rgba
 
 __all__: list[str] = [
@@ -16,9 +19,12 @@ __all__: list[str] = [
     "Panel",
     "TextLabel",
     "FlatButton",
+    "TrailButton",
     "InputField",
     "ColorSwatch",
     "VerticalScroll",
+    "Tabs",
+    "on_off_color",
     "vbox",
     "hbox",
 ]
@@ -28,6 +34,8 @@ MUTED_TEXT_COLOR = (90, 90, 90)
 BUTTON_COLOR = (52, 73, 94)
 BUTTON_ACTIVE_COLOR = (39, 174, 96)
 BUTTON_DANGER_COLOR = (192, 57, 43)
+TAB_COLOR = (147, 169, 198)
+TAB_CHOSEN_COLOR = (176, 196, 222)  # the background of the controls
 
 
 class BackgroundMixin:
@@ -97,14 +105,18 @@ class TextLabel(Label):
             **kwargs,
         )
         self._min_height = dp(18) if min_height is None else min_height
-        self.bind(width=self._update_text_size, texture_size=self._update_height)
+        self.bind(
+            width=self._update_text_size, texture_size=self._update_height, text=self._update_height
+        )
         self._update_text_size()
+        self._update_height()
 
     def _update_text_size(self, *_):
         self.text_size = (max(self.width, 1), None)
 
     def _update_height(self, *_):
-        self.height = max(self._min_height, self.texture_size[1] + dp(2))
+        text_height = self.texture_size[1] + dp(2) if self.text else 0
+        self.height = max(self._min_height, text_height)
 
 
 class FlatButton(Button):
@@ -149,6 +161,26 @@ class FlatButton(Button):
             self.background_color = (r, g, b, a)
 
 
+class TrailButton(FlatButton):
+    """Shows or hides the trail of one ball."""
+
+    def __init__(
+        self, choice: TrailChoice, ball_id: str, on_toggle: Callable[[str], None], **kwargs
+    ):
+        # The usual white is hard to read on a pale button, and this one still says something
+        super().__init__(disabled_color=color_to_rgba(TEXT_COLOR), **kwargs)
+        self._choice = choice
+        self._ball_id = ball_id
+        self.bind(on_release=lambda *_: on_toggle(ball_id))
+        self.refresh()
+
+    def refresh(self) -> None:
+        is_on = self._choice.is_on(self._ball_id)
+        self.text = f"Trail: {'ON' if is_on else 'OFF'}"
+        self.set_color(BUTTON_ACTIVE_COLOR if is_on else BUTTON_COLOR)
+        self.disabled = not self._choice.can_choose
+
+
 class InputField(TextInput):
     """Single line text input."""
 
@@ -191,6 +223,45 @@ class VerticalScroll(ScrollView):
         )
         self.content.bind(minimum_height=self.content.setter("height"))
         self.add_widget(self.content)
+
+
+class Tabs(BoxLayout):
+    """A row of names, and the page of the chosen one below. Pages can be scrolled."""
+
+    def __init__(self, pages: dict[str, Widget], **kwargs):
+        super().__init__(orientation="vertical", **kwargs)
+        self.current = ""
+        self.buttons: dict[str, FlatButton] = {}
+        self._pages: dict[str, VerticalScroll] = {}
+
+        names = hbox(spacing=0, height=dp(34))
+        for name, page in pages.items():
+            button = FlatButton(name, height=dp(34))
+            button.bind(on_release=lambda _button, name=name: self.show(name))
+            names.add_widget(button)
+            self.buttons[name] = button
+            scroll = VerticalScroll(padding=[dp(10), dp(8)])
+            scroll.content.add_widget(page)
+            self._pages[name] = scroll
+        self.add_widget(names)
+        self._body = BoxLayout()
+        self.add_widget(self._body)
+        self.show(next(iter(pages)))
+
+    def show(self, name: str) -> None:
+        self.current = name
+        for other, button in self.buttons.items():
+            chosen = other == name
+            button.bold = chosen
+            button.color = color_to_rgba(TEXT_COLOR)
+            button.set_color(TAB_CHOSEN_COLOR if chosen else TAB_COLOR)
+        self._body.clear_widgets()
+        self._body.add_widget(self._pages[name])
+
+
+def on_off_color(enabled: bool) -> tuple[int, int, int]:
+    """Color of a button that switches something."""
+    return BUTTON_ACTIVE_COLOR if enabled else BUTTON_COLOR
 
 
 def vbox(spacing: float = 6, **kwargs) -> BoxLayout:

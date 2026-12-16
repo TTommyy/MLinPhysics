@@ -18,6 +18,7 @@ from physics_sim.scene.model import (
     KIND_FULL,
     KIND_PARTIAL,
     SceneFileError,
+    ball_ids,
     format_counts,
 )
 from physics_sim.scene.records import (
@@ -109,7 +110,7 @@ class SceneController:
 
     def _apply_mode(self, active: bool) -> None:
         control = self.sim.control_section
-        control.display_controls.set_scene_locked(active)
+        control.speed_controls.set_scene_locked(active)
         control.placement_controls.set_scene_locked(active)
         control.scene_controls.set_locked(active)
         control.show_scene_selection(active)
@@ -184,7 +185,7 @@ class SceneController:
         return None
 
     # ------------------------------------------------------------------ saving
-    def _open_dialog(self, mode: str, on_confirm) -> None:
+    def _open_dialog(self, mode: str, on_confirm, trail_bytes: int = 0) -> None:
         start_dir = self._last_dir
         problem = ""
         if start_dir is None:
@@ -194,7 +195,9 @@ class SceneController:
                 start_dir = str(Path.home())
                 problem = f"Can't create {scenes_dir()}."
         author = default_author() if self._last_author is None else self._last_author
-        self.dialog = SceneFileDialog(mode, start_dir, on_confirm, author=author)
+        self.dialog = SceneFileDialog(
+            mode, start_dir, on_confirm, author=author, trail_bytes=trail_bytes
+        )
         self.dialog.open()
         if problem:
             self.dialog.set_error(problem)
@@ -204,15 +207,27 @@ class SceneController:
         self.sim.inventory_section.set_scene_records(self.records)
 
     def request_save_full(self) -> None:
-        self._open_dialog("save_full", lambda path: self._confirm_save(path, KIND_FULL))
-
-    def request_save_selection(self) -> None:
         self._open_dialog(
-            "save_partial", lambda path: self._confirm_save(path, KIND_PARTIAL)
+            "save_full",
+            lambda path: self._confirm_save(path, KIND_FULL),
+            self._trail_bytes(self.sim.engine.get_ball_states().ids),
         )
 
+    def request_save_selection(self) -> None:
+        balls = self.sim.engine.get_ball_states().ids
+        selected = self.selection.entity_ids
+        self._open_dialog(
+            "save_partial",
+            lambda path: self._confirm_save(path, KIND_PARTIAL),
+            self._trail_bytes([i for i in balls if i in selected]),
+        )
+
+    def _trail_bytes(self, ids: list[str]) -> int:
+        return self.sim.trails.recorder.saved_size(ids)
+
     def _confirm_save(self, path: str, kind: str) -> None:
-        if not self.save_to(path, kind, self.dialog.author_input.text):
+        dialog = self.dialog
+        if not self.save_to(path, kind, dialog.author_input.text, dialog.include_trails):
             self.dialog.set_error(self._last_error)
             return
         self._last_dir = os.path.dirname(path)
@@ -220,7 +235,9 @@ class SceneController:
         if kind == KIND_PARTIAL:
             self.exit_editor()
 
-    def save_to(self, path: str, kind: str, author: str = "") -> bool:
+    def save_to(
+        self, path: str, kind: str, author: str = "", include_trails: bool = False
+    ) -> bool:
         sim = self.sim
         viewport = sim.viewport_section
         try:
@@ -236,6 +253,8 @@ class SceneController:
                 scene = sim.engine.export_scene(
                     sim_time=sim.simulation_time, author=author
                 )
+            if include_trails:
+                scene.trails = sim.trails.save(ball_ids(scene), kind)
             write_scene(path, scene)
         except (SceneFileError, ValueError) as exc:
             logger.error("Failed to save scene: %s", exc)
@@ -258,6 +277,8 @@ class SceneController:
             scene = read_scene(path)
             if scene.kind == KIND_FULL:
                 self.sim.apply_scene_replace(scene)
+                ids = {i: i for i in ball_ids(scene)}
+                self.sim.trails.restore(scene.trails, ids, replace=True)
                 message = f"Loaded {name}. Scene replaced. Paused."
             else:
                 message = self._merge(scene, name)
@@ -286,6 +307,9 @@ class SceneController:
                 f"is {engine.dimensions}D. Nothing was changed."
             )
         report = engine.import_scene(scene, "merge")
+        skipped = set(report.skipped_ids)
+        ids = {i: report.new_ids.get(i, i) for i in ball_ids(scene) if i not in skipped}
+        self.sim.trails.restore(scene.trails, ids, replace=False)
         self.sim.refresh_after_merge()
         return f"Merged {name}: {_describe_merge(report)}. Paused."
 

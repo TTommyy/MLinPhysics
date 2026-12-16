@@ -91,7 +91,7 @@ def check_enter_pauses_and_exit_restores_running():
     assert not sim.scene.is_editing
     assert not sim.engine.is_paused()
     assert not sim.viewport_section.renderer.is_paused()
-    assert not sim.control_section.display_controls.is_paused
+    assert not sim.control_section.speed_controls.is_paused
 
 
 def check_enter_while_paused_stays_paused_on_exit():
@@ -125,18 +125,17 @@ def check_locks_applied_and_released():
     sim = _sim()
     control = sim.control_section
     locked = [
-        control.display_controls.dimension_button,
-        control.display_controls.pause_button,
-        control.placement_controls.add_mode_button,
-        control.placement_controls.object_type_button,
+        control.scene_controls.dimension_button,
+        control.speed_controls.pause_button,
+        *control.placement_controls.type_buttons.values(),
         control.scene_controls.save_full_button,
         control.scene_controls.save_partial_button,
         control.scene_controls.load_button,
     ]
     sim.scene.enter_editor()
     assert all(b.disabled for b in locked)
-    assert not control.display_controls.grid_button.disabled
-    assert not control.display_controls.forces_button.disabled
+    assert not control.style_controls.grid_button.disabled
+    assert not control.style_controls.forces_button.disabled
     assert sim.viewport_section.selection_mode
     assert control.editor_title.text == "SCENE SELECTION"
     assert control.status_display.mode_label.text == "Mode: Selecting"

@@ -75,6 +75,8 @@ def test_id_clash_gets_new_id(dims):
     assert ids[0] == "same"
     added = engine.get_render_data()[1]
     assert added["position"][0] == 5.0
+    assert report.new_ids == {"same": ids[1]}
+    assert report.skipped_ids == []
 
 
 @pytest.mark.parametrize("dims", DIMS)
@@ -88,6 +90,8 @@ def test_merging_same_scene_twice(dims):
     assert second.ids_reassigned == 4
     ids = _ids(engine)
     assert len(ids) == len(set(ids)) == 8
+    assert first.new_ids == {}
+    assert [second.new_ids[i] for i in scene.order] == ids[4:]
 
 
 @pytest.mark.parametrize("dims", DIMS)
@@ -100,6 +104,8 @@ def test_out_of_bounds_center_skipped(dims):
     assert report.added == 1
     assert report.skipped_out_of_bounds == 1
     assert _ids(engine) == ["near"]
+    assert report.skipped_ids == ["far"]
+    assert report.new_ids == {}
 
 
 @pytest.mark.parametrize("dims", DIMS)
@@ -111,6 +117,8 @@ def test_skipped_entity_does_not_count_as_reassigned(dims):
     report = engine.import_scene(source.export_scene(kind="partial"), "merge")
     assert report.ids_reassigned == 0
     assert report.skipped_out_of_bounds == 1
+    assert report.new_ids == {}
+    assert report.skipped_ids == ["same"]
 
 
 @pytest.mark.parametrize("dims", DIMS)

@@ -50,6 +50,10 @@ class VortexForce(Force):
         return "Vortex"
 
     @classmethod
+    def get_description(cls) -> str:
+        return "Pushes balls around an axis, like a whirl."
+
+    @classmethod
     def is_unique(cls) -> bool:
         return True
 

@@ -9,10 +9,15 @@ from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.textinput import TextInput
 
-from physics_sim.core import PhysicsEngine, SceneData
+from physics_sim.core import BallStates, Force, PhysicsEngine, SceneData
 from physics_sim.forces import get_supported_forces
+from physics_sim.simulation.blending import blend
 from physics_sim.simulation.config import SimulationConfig
 from physics_sim.simulation.scene_controller import SceneController
+from physics_sim.simulation.sim_clock import SimClock
+from physics_sim.simulation.style_controller import StyleController
+from physics_sim.simulation.trail_controller import TrailController
+from physics_sim.speeds import SPEEDS
 from physics_sim.ui import EntitySelector
 from physics_sim.ui.sections import (
     ControlPanelSection,
@@ -32,8 +37,12 @@ KEY_NAMES = {
     9: "tab",
     103: "g",
     102: "f",
+    101: "e",
+    116: "t",
     97: "a",
     32: "space",
+    45: "minus",
+    61: "equals",
 }
 
 
@@ -71,6 +80,7 @@ class Simulator(App):
             bounds=engine.bounds,
             textures=config.textures,
             view=config.view,
+            trails=config.trails,
         )
         self.inventory_section = InventoryPanelSection(self.layout.inventory_panel)
         self.force_manager_section = ForceManagerSection(
@@ -86,8 +96,12 @@ class Simulator(App):
         self.entity_selector = EntitySelector()
         self._setup_callbacks()
         self.scene = SceneController(self)
+        self.trails = TrailController(self)
+        self.styles = StyleController(self)
 
         self.add_mode = False
+        # The values of forces that are off
+        self._inactive_forces: dict[type[Force], Force] = {}
 
         self._fps_timer = 0.0
         self._fps_counter = 0
@@ -96,6 +110,14 @@ class Simulator(App):
         self._energy_timer = 0.0
         self._inventory_timer = 0.0
         self.simulation_time = 0.0
+
+        self.clock = SimClock(config.timestep)
+        self._before: BallStates | None = None
+        self._after: BallStates | None = None
+
+    @property
+    def settings(self) -> SimulationConfig:
+        return self._config
 
     # ------------------------------------------------------------------ layout
     def _build_root(self) -> BoxLayout:
@@ -128,23 +150,25 @@ class Simulator(App):
 
     def _setup_callbacks(self):
         placement = self.control_section.placement_controls
-        display = self.control_section.display_controls
+        style = self.control_section.style_controls
+        speed = self.control_section.speed_controls
         editor = self.control_section.entity_editor
 
         placement.on_add_mode_toggle = self.set_add_mode
         placement.on_object_type_change = self._on_object_type_change
-        display.on_dimension_toggle = self._on_dimension_toggle
-        display.on_grid_toggle = self._on_grid_toggle
-        display.on_pause_toggle = self._on_pause_toggle
-        display.on_forces_toggle = self._on_forces_toggle
-        display.on_edit_entity = self._on_edit_entity_button
-        editor.on_save = self._on_entity_editor_save
+        self.control_section.scene_controls.on_dimension_toggle = self.set_dimensions
+        style.on_grid_toggle = self._on_grid_toggle
+        speed.on_pause_toggle = self._on_pause_toggle
+        speed.on_speed_change = self.set_speed
+        style.on_forces_toggle = self._on_forces_toggle
+        style.on_entities_toggle = self._on_entities_toggle
+        editor.on_change = self._on_entity_change
         editor.on_delete = self._on_entity_editor_delete
+        editor.on_close = self._on_entity_editor_close
 
         self.force_manager_section.on_force_toggle = self._on_force_toggle
-        self.force_manager_section.on_force_params_update = (
-            self._on_force_params_update
-        )
+        self.force_manager_section.on_parameter_change = self._on_force_change
+        self.force_manager_section.get_inactive_force = self._inactive_force
 
         self.viewport_section.on_click = self._on_viewport_click
         self.viewport_section.on_camera_changed = self._on_camera_changed
@@ -156,16 +180,19 @@ class Simulator(App):
         logger.info("Setting up simulator")
 
         dims = self.engine.dimensions
-        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.scene_controls.set_dimensions(dims)
         self.control_section.entity_editor.set_dimensions(dims)
         self.force_manager_section.set_dimensions(dims)
-        self.control_section.display_controls.set_grid_enabled(
+        self.control_section.style_controls.set_grid_enabled(
             self.viewport_section.renderer.show_grid
         )
-        self.control_section.display_controls.set_forces_enabled(
+        self.control_section.style_controls.set_forces_enabled(
             self.viewport_section.renderer.show_forces
         )
-        self.control_section.display_controls.set_pause_enabled(
+        self.control_section.style_controls.set_entities_enabled(
+            self.viewport_section.renderer.show_entities
+        )
+        self.control_section.speed_controls.set_pause_enabled(
             self.engine.is_paused()
         )
 
@@ -212,10 +239,21 @@ class Simulator(App):
     def pause(self) -> None:
         self.engine.toggle_pause()
         self.viewport_section.renderer.toggle_pause()
-        self.control_section.display_controls.set_pause_enabled(
+        self.clock.show_exact()
+        self.control_section.speed_controls.set_pause_enabled(
             self.engine.is_paused()
         )
         self.update_status()
+
+    def set_speed(self, speed: float) -> None:
+        self.clock.speed = speed
+        self.control_section.speed_controls.set_speed(speed)
+        self.control_section.status_display.update_speed(speed, 1.0)
+
+    def _move_speed(self, stops: int) -> None:
+        index = SPEEDS.index(self.clock.speed) + stops
+        if 0 <= index < len(SPEEDS):
+            self.set_speed(SPEEDS[index])
 
     # ------------------------------------------------------------------ 2D / 3D switching
     def set_dimensions(self, dimensions: int) -> None:
@@ -257,15 +295,19 @@ class Simulator(App):
         """Switch the app to ``new_engine``, whose bounds are already in the config."""
         dims = new_engine.dimensions
         self.engine = new_engine
+        self._inactive_forces.clear()
+        self._before = self._after = None
+        self.clock.show_exact()
 
         self.viewport_section.renderer.set_bounds(new_engine.bounds)
 
         self.entity_selector.clear_selection()
-        self.control_section.display_controls.set_dimensions(dims)
+        self.control_section.scene_controls.set_dimensions(dims)
         self.control_section.entity_editor.set_dimensions(dims)
         self.force_manager_section.set_dimensions(dims)
         self.force_manager_section.update_active_forces(self.engine.get_forces())
         self.energy_manager_section.clear_history()
+        self.trails.reset()
 
         self.simulation_time = 0.0
         self._energy_timer = 0.0
@@ -311,8 +353,7 @@ class Simulator(App):
     # ------------------------------------------------------------------ loop
     def on_update(self, delta_time: float):
         if not self.engine.is_paused():
-            self.engine.step(self._config.timestep)
-            self.simulation_time += self._config.timestep
+            self._run_steps(delta_time)
 
         self._fps_counter += 1
         self._fps_timer += delta_time
@@ -320,6 +361,10 @@ class Simulator(App):
             self._current_fps = self._fps_counter / self._fps_timer
             self._fps_counter = 0
             self._fps_timer = 0.0
+            kept_up = self.clock.take_kept_up()
+            self.control_section.status_display.update_speed(
+                self.clock.speed, 1.0 if self.engine.is_paused() else kept_up
+            )
 
         if not self.engine.is_paused():
             self._energy_timer += delta_time
@@ -339,6 +384,24 @@ class Simulator(App):
             self._inventory_timer = 0.0
 
         self.on_draw()
+
+    def _run_steps(self, delta_time: float) -> None:
+        first = True
+
+        def step():
+            nonlocal first
+            if first:
+                # The user may have changed something since the last frame.
+                self._before = self.engine.get_ball_states()
+                first = False
+            else:
+                self._before = self._after
+            self.engine.step(self._config.timestep)
+            self._after = self.engine.get_ball_states()
+            self.trails.recorder.record(self._before, self._after)
+            self.simulation_time += self._config.timestep
+
+        self.clock.run(delta_time, step)
 
     def _sample_energy(self):
         energies = self.engine.get_energies()
@@ -370,8 +433,20 @@ class Simulator(App):
         else:
             renderer.selected_entity_ids = {selected} if selected else set()
 
+
+        render_data = self.engine.get_render_data()
+        shown_step: float = self.trails.recorder.step
+        if (
+            not self.engine.is_paused()
+            and self._before is not None
+            and self._after is not None
+        ):
+            blend(render_data, self._before, self._after, self.clock.part)
+            shown_step += self.clock.part - 1
         self.viewport_section.render_with_data(
-            self.engine.get_render_data(), self.engine.get_forces_render_data
+            render_data,
+            self.engine.get_forces_render_data,
+            self.trails.shown(render_data, shown_step),
         )
 
         self.control_section.status_display.update_debug_info(
@@ -407,6 +482,12 @@ class Simulator(App):
             self._on_grid_toggle()
         elif key == "f":
             self._on_forces_toggle()
+        elif key == "e":
+            self._on_entities_toggle()
+        elif key == "minus":
+            self._move_speed(-1)
+        elif key == "equals":
+            self._move_speed(1)
         elif key == "space":
             self._on_pause_toggle()
         elif key == "a":
@@ -423,7 +504,7 @@ class Simulator(App):
         elif key == "tab" and self.add_mode:
             self.control_section.placement_controls.cycle_type()
         else:
-            return False
+            return self.trails.handle_key(key)
         return True
 
     def _on_viewport_click(self, x: float, y: float, button: str):
@@ -438,42 +519,29 @@ class Simulator(App):
             return
 
         viewport = self.viewport_section.renderer.viewport
-        dims = self.engine.dimensions
-
-        if dims == 3:
-            if self.add_mode:
-                pos_3d = viewport.to_physics(x, y)
-                if pos_3d is None:
-                    logger.info("Click outside 3D simulation box; entity not added")
-                    return
-                self._add_entity_at(pos_3d)
-                return
-
-            if self.engine.is_paused():
-                render_data = self.engine.get_render_data()
-                selected_id = self.entity_selector.select_entity_screen_3d(
-                    x, y, render_data, viewport
-                )
-                if selected_id:
-                    self._load_entity_into_editor(selected_id)
-                else:
-                    self.control_section.entity_editor.clear()
-            return
-
-        click_pos = viewport.to_physics(x, y)
-
         if self.add_mode:
-            self._add_entity_at(click_pos)
+            place = viewport.to_physics(x, y)
+            if place is None:
+                logger.info("Click outside 3D simulation box; entity not added")
+                return
+            self._add_entity_at(place)
             return
 
-        if self.engine.is_paused():
-            render_data = self.engine.get_render_data()
-            selected_id = self.entity_selector.select_entity(click_pos, render_data)
-            if selected_id:
-                self._load_entity_into_editor(selected_id)
-            else:
-                logger.debug("No entity selected at click position")
-                self.control_section.entity_editor.clear()
+        render_data = self.engine.get_render_data()
+        if self.engine.dimensions == 3:
+            selected_id = self.entity_selector.select_entity_screen_3d(
+                x, y, render_data, viewport
+            )
+        else:
+            selected_id = self.entity_selector.select_entity(
+                viewport.to_physics(x, y), render_data
+            )
+        if not selected_id:
+            self.control_section.entity_editor.clear()
+            return
+        if not self.engine.is_paused():
+            self.pause()
+        self._load_entity_into_editor(selected_id)
 
     def _add_entity_at(self, click_pos: np.ndarray):
         entity_class = (
@@ -535,17 +603,12 @@ class Simulator(App):
 
     def clear_entities(self):
         self.engine.clear()
+        self.trails.reset()
         self.entity_selector.clear_selection()
         self.control_section.entity_editor.clear()
         self.refresh_inventory()
 
     # ------------------------------------------------------------------ UI callbacks
-    def _on_dimension_toggle(self, new_dimensions: int | None = None):
-        if new_dimensions is None:
-            self.toggle_dimensions()
-        else:
-            self.set_dimensions(int(new_dimensions))
-
     def set_add_mode(self, enabled: bool):
         self.add_mode = enabled
         logger.info(f"Add mode: {enabled}")
@@ -567,7 +630,7 @@ class Simulator(App):
 
     def _on_grid_toggle(self):
         self.viewport_section.renderer.toggle_grid()
-        self.control_section.display_controls.set_grid_enabled(
+        self.control_section.style_controls.set_grid_enabled(
             self.viewport_section.renderer.show_grid
         )
 
@@ -579,39 +642,38 @@ class Simulator(App):
                 self.control_section.entity_editor.clear()
         self.refresh_inventory()
 
-    def _on_edit_entity_button(self):
-        entity_id = self.entity_selector.get_selected_entity()
-        if entity_id:
-            self._load_entity_into_editor(entity_id)
-
     def _on_forces_toggle(self):
         renderer = self.viewport_section.renderer
         renderer.toggle_forces()
-        self.control_section.display_controls.set_forces_enabled(
+        self.control_section.style_controls.set_forces_enabled(
             renderer.show_forces
         )
 
-    def _on_entity_editor_save(self, params: dict):
-        logger.info("Saving entity from editor")
-        editor = self.control_section.entity_editor
-        entity = editor.entity_instance
-        if not entity:
+    def _on_entities_toggle(self):
+        renderer = self.viewport_section.renderer
+        renderer.toggle_entities()
+        self.control_section.style_controls.set_entities_enabled(
+            renderer.show_entities
+        )
+
+    def _on_entity_change(self, entity_id: str, name: str, value) -> None:
+        """Change one parameter. Raises ``ValueError`` if the value isn't possible."""
+        entity = self.engine.get_entity_for_editing(entity_id)
+        if entity is None:
             return
-        try:
-            entity.update_physics_data(params)
-            success = self.engine.update_entity_from_object(entity)
-            if success:
-                logger.info(f"Entity updated: {entity.__class__.__name__}")
-                errors = list(editor.validation_errors)
-                self._load_entity_into_editor(entity.id)
-                if errors:
-                    editor.validation_errors = errors
-                    editor.report_errors()
-                self.refresh_inventory()
-            else:
-                logger.error("Failed to update entity in engine")
-        except Exception as e:
-            logger.error(f"Failed to update entity: {e}")
+        if not entity.update_physics_data({name: value}):
+            raise ValueError(f"{value} isn't possible.")
+        self.engine.update_entity_from_object(entity)
+        logger.info(f"Changed {name} of entity {entity_id}")
+        self.refresh_inventory()
+
+    def _on_entity_editor_close(self) -> None:
+        if self.add_mode:
+            self.control_section.placement_controls.set_add_mode(False)
+            self.set_add_mode(False)
+            return
+        self.entity_selector.clear_selection()
+        self.control_section.entity_editor.clear()
 
     def _on_entity_editor_delete(self, entity_id):
         logger.info(f"Delete entity {entity_id} from engine")
@@ -622,6 +684,7 @@ class Simulator(App):
         except Exception as e:
             logger.error(f"Failed to remove entity: {e}")
             return
+        self.trails.forget(entity_id)
         if self.entity_selector.get_selected_entity() == entity_id:
             self.entity_selector.clear_selection()
         self.control_section.entity_editor.clear()
@@ -638,28 +701,31 @@ class Simulator(App):
             return force_class(center=center)
         return force_class()
 
-    def _on_force_toggle(self, force_class: type, enabled: bool):
-        force_name = force_class.__name__
-        logger.info(f"Force toggle: {force_name} -> {enabled}")
+    def _inactive_force(self, force_class: type[Force]) -> Force:
+        """Holds the values of a force that is off, for when it is turned on."""
+        if force_class not in self._inactive_forces:
+            force = self._create_default_force_for_engine(force_class)
+            force.set_dimensions(self.engine.dimensions)
+            self._inactive_forces[force_class] = force
+        return self._inactive_forces[force_class]
 
+    def _on_force_toggle(self, force_class: type[Force], enabled: bool) -> None:
+        logger.info(f"Force toggle: {force_class.__name__} -> {enabled}")
         if enabled:
-            self.engine.add_force(self._create_default_force_for_engine(force_class))
-            logger.info(f"Added force: {force_name}")
+            values = self._inactive_force(force_class).get_settable_parameters()
+            # Not the old object, because an explosion that is over would stay over
+            force = self._create_default_force_for_engine(force_class)
+            force.update_parameters({name: meta["default"] for name, meta in values.items()})
+            self.engine.add_force(force)
         else:
-            for force in list(self.engine.get_forces()):
-                if type(force).__name__ == force_name:
-                    self.engine.remove_force(force)
-                    logger.info(f"Removed force: {force_name}")
-                    break
-
+            active = [f for f in self.engine.get_forces() if type(f) is force_class]
+            for force in active:
+                self.engine.remove_force(force)
+                self._inactive_forces[force_class] = force
         self.force_manager_section.update_active_forces(self.engine.get_forces())
 
-    def _on_force_params_update(self, force_instance, params: dict):
-        force_name = type(force_instance).__name__
-        logger.info(f"Updating force parameters: {force_name}")
-        if force_instance.update_parameters(params):
-            logger.info(f"Force parameters updated: {force_name}")
-        else:
-            logger.error(f"Failed to update force parameters: {force_name}")
-
-        self.force_manager_section.update_active_forces(self.engine.get_forces())
+    def _on_force_change(self, force: Force, name: str, value) -> None:
+        """Change one parameter. Raises ``ValueError`` if the value isn't possible."""
+        if not force.update_parameters({name: value}):
+            raise ValueError(f"{value} isn't possible.")
+        logger.info(f"Changed {name} of {type(force).__name__}")

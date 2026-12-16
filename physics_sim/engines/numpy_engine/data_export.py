@@ -1,5 +1,7 @@
 import numpy as np
 
+from physics_sim.core import BallStates
+
 from .columns import to_python
 from .entity_store import EntityStore
 from .force_system import ForceSystem
@@ -12,6 +14,9 @@ class DataExport:
     def __init__(self, store: EntityStore, force_system: ForceSystem):
         self._store = store
         self._force_system = force_system
+        self._balls_revision = -1
+        self._ball_rows = np.empty(0, dtype=np.intp)
+        self._ball_ids: list[str] = []
 
     def render_data(self) -> list[dict]:
         store = self._store
@@ -55,6 +60,20 @@ class DataExport:
                 entry["color"] = circles["color"][i]
             render_data.append(entry)
         return render_data
+
+    def ball_states(self) -> BallStates:
+        store = self._store
+        if store.revision != self._balls_revision:
+            n = store.count
+            self._ball_rows = np.flatnonzero(store.entity_types[:n] == EntityType.BALL)
+            self._ball_ids = [store.ids[row] for row in self._ball_rows.tolist()]
+            self._balls_revision = store.revision
+        rows = self._ball_rows
+        return BallStates(
+            ids=self._ball_ids,
+            positions=store.positions.take(rows, axis=0),
+            orientations=store.orientations.take(rows, axis=0),
+        )
 
     def inventory(self) -> list[dict]:
         store = self._store
